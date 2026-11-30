@@ -47,6 +47,12 @@ export async function sellerListProductsUsecase(
             take: pageSize,
             include: {
                 brand: true,
+                categories: true,
+                variants: true,
+                promotions: {
+                    where: { isActive: true },
+                    orderBy: { createdAt: "desc" },
+                },
             },
             orderBy: { createdAt: "desc" },
         }),

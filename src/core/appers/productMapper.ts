@@ -21,7 +21,7 @@ export function mapProductWithFinalPrice(product: any) {
       promo.endsAt >= now
     ) {
       if (promo.discountType === "PERCENT") {
-        const discounted = basePrice - basePrice * (Number(promo.discountType) / 100);
+        const discounted = Math.max(0, Math.round(basePrice * (1 - Number(promo.discountValue) / 100)));
         if (discounted < finalPrice) {
           finalPrice = discounted;
           appliedPromotion = promo;
@@ -29,7 +29,7 @@ export function mapProductWithFinalPrice(product: any) {
       }
 
       if (promo.discountType === "AMOUNT") {
-        const discounted = basePrice - promo.discountValue;
+        const discounted = Math.max(0, basePrice - Number(promo.discountValue));
         if (discounted < finalPrice) {
           finalPrice = discounted;
           appliedPromotion = promo;

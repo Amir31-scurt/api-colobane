@@ -157,4 +157,21 @@ import { adminLiveReviewController, adminSuspendBrandController } from "../contr
 router.get("/brands/live-review", requireRole("ADMIN"), adminLiveReviewController);
 router.post("/brands/:id/suspend", requireRole("ADMIN"), adminSuspendBrandController);
 
+// ── UTM Campaign Tracking & Links ───────────────────────────────────────────
+import {
+  adminGetUtmStatsController,
+  adminListUtmEventsController,
+  adminListUtmLinksController,
+  adminCreateUtmLinkController,
+  adminDeleteUtmLinkController,
+  adminExportUtmCsvController,
+} from "../controllers/admin/adminUtmController";
+
+router.get("/utm/stats", requireRole("ADMIN"), adminGetUtmStatsController);
+router.get("/utm/events", requireRole("ADMIN"), adminListUtmEventsController);
+router.get("/utm/links", requireRole("ADMIN"), adminListUtmLinksController);
+router.post("/utm/links", requireRole("ADMIN"), adminCreateUtmLinkController);
+router.delete("/utm/links/:id", requireRole("ADMIN"), adminDeleteUtmLinkController);
+router.get("/utm/export", requireRole("ADMIN"), adminExportUtmCsvController);
+
 export default router;

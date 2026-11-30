@@ -902,3 +902,48 @@ model SellerOnboarding {
   updatedAt DateTime @updatedAt
 }
 
+// ============================================================
+// UTM CAMPAIGN TRACKING & ATTRIBUTION
+// ============================================================
+
+model UtmEvent {
+  id          Int      @id @default(autoincrement())
+  eventType   String   @default("VISIT") // "VISIT" | "SIGNUP" | "SELLER_APPLICATION" | "ORDER"
+  utmSource   String
+  utmMedium   String?
+  utmCampaign String?
+  utmContent  String?
+  utmTerm     String?
+  landingPath String
+  referrer    String?
+  visitorId   String
+  userId      Int?
+  deviceType  String?  // "mobile" | "tablet" | "desktop"
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([utmSource, createdAt])
+  @@index([utmCampaign, createdAt])
+  @@index([eventType, createdAt])
+  @@index([visitorId])
+}
+
+model UtmLink {
+  id          Int      @id @default(autoincrement())
+  label       String
+  targetPath  String   @default("/become-seller")
+  utmSource   String
+  utmMedium   String?
+  utmCampaign String?
+  utmContent  String?
+  utmTerm     String?
+  fullUrl     String
+  notes       String?
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([utmSource, utmCampaign])
+}
+
+

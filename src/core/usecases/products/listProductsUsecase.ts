@@ -39,6 +39,7 @@ export async function listProductsUsecase({
   }
 
   const skip = (page - 1) * limit;
+  const now = new Date();
   console.log("listProductsUsecase WHERE clause:", JSON.stringify(where, null, 2));
 
   const [total, products] = await Promise.all([
@@ -50,6 +51,22 @@ export async function listProductsUsecase({
       include: {
         images: true,
         variants: true,
+        promotions: {
+          where: {
+            isActive: true,
+            startsAt: { lte: now },
+            endsAt: { gte: now },
+          },
+          select: {
+            id: true,
+            name: true,
+            discountType: true,
+            discountValue: true,
+            startsAt: true,
+            endsAt: true,
+            isActive: true,
+          },
+        },
         brand: {
           include: {
             owner: {
