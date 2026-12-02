@@ -19,7 +19,11 @@ export async function getMyBrandController(req: AuthRequest, res: Response) {
     if (!ownerId) return res.status(401).json({ error: "Non autorisé" });
     const brand = await prisma.brand.findFirst({
       where: { ownerId },
-      include: { categories: true, location: true },
+      include: {
+        categories: true,
+        location: true,
+        _count: { select: { products: true } },
+      },
     });
 
     if (!brand) {
