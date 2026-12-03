@@ -2,7 +2,88 @@ import { Request, Response } from "express";
 import { adminListProductsUsecase } from "../../../../core/usecases/admin/products/adminListProductsUsecase";
 import { adminUpdateProductUsecase } from "../../../../core/usecases/admin/products/adminUpdateProductUsecase";
 import { adminToggleProductActiveUsecase } from "../../../../core/usecases/admin/products/adminToggleProductActiveUsecase";
+import { adminCreateProductUsecase } from "../../../../core/usecases/admin/products/adminCreateProductUsecase";
+import { uploadImage } from "../../../files/uploadConfig";
 
+
+export async function adminCreateProductController(req: Request, res: Response) {
+  try {
+    const actorId = req.auth!.userId;
+    const body = req.body || {};
+
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const brandId = Number(body.brandId);
+    const categoryId = Number(body.categoryId);
+    const price = Number(body.price);
+    const stock = body.stock !== undefined && body.stock !== "" ? Number(body.stock) : 1;
+
+    if (!name || !Number.isFinite(brandId) || !Number.isFinite(categoryId) || !Number.isFinite(price) || price <= 0 || !Number.isFinite(stock) || stock < 0) {
+      return res.status(400).json({
+        error: "INVALID_FIELDS",
+        message: "Nom, boutique, catégorie, prix (> 0) et stock (>= 0) sont requis.",
+      });
+    }
+
+    let imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim() : "";
+    if ((req as any).file) {
+      const file = (req as any).file;
+      if (!file.mimetype || !file.mimetype.startsWith("image/")) {
+        return res.status(400).json({
+          error: "INVALID_IMAGE_TYPE",
+          message: "Le fichier doit être une image (JPG, PNG, WebP).",
+        });
+      }
+      const ext = file.originalname.split(".").pop() || "jpg";
+      const key = `products/admin-${brandId}-${Date.now()}.${ext}`;
+      imageUrl = await uploadImage(file.buffer, key, file.mimetype);
+    }
+
+    if (!imageUrl) {
+      return res.status(400).json({
+        error: "IMAGE_REQUIRED",
+        message: "Une photo du produit est obligatoire.",
+      });
+    }
+
+    let variants = body.variants;
+    if (typeof variants === "string") {
+      try {
+        variants = JSON.parse(variants);
+      } catch {
+        variants = [];
+      }
+    }
+
+    const isActive =
+      body.isActive === undefined
+        ? true
+        : body.isActive === true || body.isActive === "true";
+
+    const product = await adminCreateProductUsecase({
+      actorId,
+      brandId,
+      categoryId,
+      name,
+      description: typeof body.description === "string" ? body.description : undefined,
+      price,
+      stock: Math.floor(stock),
+      imageUrl,
+      isActive,
+      variants: Array.isArray(variants) ? variants : undefined,
+    });
+
+    return res.status(201).json(product);
+  } catch (e: any) {
+    console.error("[adminCreateProductController]", e);
+    if (e?.message === "BRAND_NOT_FOUND") {
+      return res.status(404).json({ error: "BRAND_NOT_FOUND", message: "Boutique introuvable." });
+    }
+    if (e?.message === "CATEGORY_NOT_FOUND") {
+      return res.status(404).json({ error: "CATEGORY_NOT_FOUND", message: "Catégorie introuvable." });
+    }
+    return res.status(500).json({ error: "INTERNAL_ERROR", message: "Erreur lors de la création du produit." });
+  }
+}
 
 export async function adminListProductsController(req: Request, res: Response) {
   try {

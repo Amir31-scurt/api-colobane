@@ -18,7 +18,8 @@ import {
   adminGetKPIsController,
 } from "../controllers/admin/adminStatsController";
 import { adminGetOrderController, adminListOrdersController, adminUpdateOrderStatusController } from "../controllers/admin/adminOrdersController";
-import { adminListProductsController, adminToggleProductActiveController, adminUpdateProductController } from "../controllers/admin/adminProductsController";
+import { adminCreateProductController, adminListProductsController, adminToggleProductActiveController, adminUpdateProductController } from "../controllers/admin/adminProductsController";
+import { productUploadMiddleware } from "../controllers/seller/sellerDashboardController";
 import { adminListUsersController, adminToggleUserBlockController, adminUpdateUserRoleController, adminSendEmailController } from "../controllers/admin/adminUsersController";
 
 const router = express.Router();
@@ -58,6 +59,7 @@ router.patch("/orders/:id/status", requireRole("ADMIN"), adminUpdateOrderStatusC
 // Products
 router.get("/products", requireRole("ADMIN"), adminListProductsController);
 // Write actions restricted to ADMIN
+router.post("/products", requireRole("ADMIN"), productUploadMiddleware, adminCreateProductController);
 router.patch("/products/:id", requireRole("ADMIN"), adminUpdateProductController);
 router.patch("/products/:id/active", requireRole("ADMIN"), adminToggleProductActiveController);
 
