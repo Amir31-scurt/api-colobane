@@ -133,8 +133,24 @@ export async function listBrandsController(req: Request, res: Response) {
         approvalStatus: "APPROVED"
       },
       include: {
-        _count: { select: { products: true } }
-      }
+        location: { select: { id: true, name: true } },
+        _count: { select: { products: true } },
+        products: {
+          where: { isActive: true },
+          orderBy: { createdAt: "desc" },
+          take: 3,
+          select: {
+            id: true,
+            name: true,
+            imageUrl: true,
+            thumbnailUrl: true,
+          },
+        },
+      },
+      orderBy: [
+        { isCertified: "desc" },
+        { createdAt: "desc" },
+      ],
     });
     return res.json(brands);
   } catch (err) {
