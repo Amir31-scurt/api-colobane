@@ -300,6 +300,133 @@ export async function toggleCertifyBrandController(req: Request, res: Response) 
     }
 }
 
+/**
+ * Permanently delete a brand (e.g. test shops) and its dependent catalog data (Admin only)
+ * Protects shops with order history unless ?force=true is explicitly passed.
+ */
+export async function deleteBrandController(req: Request, res: Response) {
+    try {
+        const brandId = Number(req.params.brandId);
+        const adminId = (req as any).auth?.userId;
+        const force = String(req.query.force || req.body?.force || "false") === "true";
+
+        if (!Number.isFinite(brandId)) {
+            return res.status(400).json({ error: "INVALID_BRAND_ID", message: "Identifiant de boutique invalide." });
+        }
+
+        const brand = await prisma.brand.findUnique({
+            where: { id: brandId },
+            include: {
+                owner: { select: { id: true, role: true, name: true } },
+                products: { select: { id: true } },
+            },
+        });
+
+        if (!brand) {
+            return res.status(404).json({ error: "BRAND_NOT_FOUND", message: "Boutique introuvable." });
+        }
+
+        const productIds = brand.products.map((p) => p.id);
+
+        // Safety check: protect shops with existing order items unless force=true
+        const linkedOrderItemsCount =
+            productIds.length > 0
+                ? await prisma.orderItem.count({ where: { productId: { in: productIds } } })
+                : 0;
+
+        if (linkedOrderItemsCount > 0 && !force) {
+            return res.status(409).json({
+                error: "BRAND_HAS_ORDERS",
+                orderItemsCount: linkedOrderItemsCount,
+                message: `Cette boutique est liée à ${linkedOrderItemsCount} ligne(s) de commande. Utilisez la suppression forcée uniquement s'il s'agit d'une boutique de test.`,
+            });
+        }
+
+        await prisma.$transaction(async (tx) => {
+            if (productIds.length > 0) {
+                if (linkedOrderItemsCount > 0 && force) {
+                    await tx.orderItem.deleteMany({ where: { productId: { in: productIds } } });
+                }
+                await tx.favorite.deleteMany({ where: { productId: { in: productIds } } });
+                await tx.productImage.deleteMany({ where: { productId: { in: productIds } } });
+                await tx.productVariant.deleteMany({ where: { productId: { in: productIds } } });
+
+                // Disconnect implicit M2M relations on products before deleting them
+                for (const pid of productIds) {
+                    await tx.product.update({
+                        where: { id: pid },
+                        data: {
+                            categories: { set: [] },
+                            promotions: { set: [] },
+                        },
+                    });
+                }
+
+                await tx.product.deleteMany({ where: { id: { in: productIds } } });
+            }
+
+            // Clear optional references in SellerOnboarding
+            await tx.sellerOnboarding.updateMany({
+                where: { brandId },
+                data: { brandId: null, firstProductId: null },
+            });
+
+            // Disconnect implicit M2M relations on brand
+            await tx.brand.update({
+                where: { id: brandId },
+                data: {
+                    categories: { set: [] },
+                    promotions: { set: [] },
+                },
+            });
+
+            // Delete the brand itself
+            await tx.brand.delete({ where: { id: brandId } });
+
+            // Downgrade owner back to CUSTOMER only if SELLER and has no remaining brands
+            if (brand.owner.role === "SELLER") {
+                const remainingBrands = await tx.brand.count({ where: { ownerId: brand.ownerId } });
+                if (remainingBrands === 0) {
+                    await tx.user.update({
+                        where: { id: brand.ownerId },
+                        data: { role: "CUSTOMER" },
+                    });
+                }
+            }
+
+            if (adminId) {
+                await tx.auditLog.create({
+                    data: {
+                        action: "USER_ROLE_UPDATED",
+                        actorId: adminId,
+                        entityType: "Brand",
+                        entityId: String(brandId),
+                        meta: {
+                            event: "BRAND_DELETED",
+                            brandName: brand.name,
+                            brandSlug: brand.slug,
+                            deletedProducts: productIds.length,
+                            deletedOrderItems: force ? linkedOrderItemsCount : 0,
+                        },
+                    },
+                });
+            }
+        });
+
+        return res.json({
+            success: true,
+            message: `Boutique « ${brand.name} » supprimée définitivement.`,
+            deletedProducts: productIds.length,
+        });
+    } catch (err: any) {
+        console.error("[deleteBrand]", err);
+        return res.status(500).json({
+            error: "INTERNAL_ERROR",
+            message: "Erreur lors de la suppression de la boutique.",
+        });
+    }
+}
+
 // =====================
 //    EMAIL TEMPLATES
 // =====================

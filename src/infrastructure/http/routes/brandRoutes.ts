@@ -14,6 +14,7 @@ import {
   rejectBrandController,
   disapproveBrandController,
   toggleCertifyBrandController,
+  deleteBrandController,
   listPendingBrandsController,
   listAllBrandsController
 } from "../controllers/admin/adminBrandController";
@@ -197,6 +198,7 @@ router.post("/:brandId/reject", requireAuth, requireRole("ADMIN"), rejectBrandCo
  */
 router.post("/:brandId/disapprove", requireAuth, requireRole("ADMIN"), disapproveBrandController);
 router.post("/:brandId/certify", requireAuth, requireRole("ADMIN"), toggleCertifyBrandController);
+router.delete("/:brandId", requireAuth, requireRole("ADMIN"), deleteBrandController);
 
 /**
  * @swagger

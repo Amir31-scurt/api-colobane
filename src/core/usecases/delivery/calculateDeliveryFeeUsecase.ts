@@ -51,8 +51,8 @@ export async function calculateDeliveryFeeUsecase(input: CalculateDeliveryFeeInp
     const brand = brandProduct?.brand;
 
     if (!brand || !brand.location) {
-      // Fallback
-      totalDeliveryFee += 1500;
+      // Fallback to selected delivery zone base fee when brand has no location set yet
+      totalDeliveryFee += deliveryLocation.deliveryZone?.baseFee || 1500;
       continue;
     }
 
