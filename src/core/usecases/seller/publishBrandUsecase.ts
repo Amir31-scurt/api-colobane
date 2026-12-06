@@ -131,10 +131,11 @@ export async function publishBrandUsecase(
       "BRAND_PENDING",
       "Nouvelle boutique créée",
       `La boutique "${input.brandName}" a été enregistrée par ${input.ownerName}.`,
-      brandMetadata
+      brandMetadata,
+      { skipEmail: true }
     );
 
-    // Also send directly to mycolobane@gmail.com
+    // Send a single email strictly to mycolobane@gmail.com
     const { sendEmail } = await import("../../../infrastructure/email/resendProvider");
     const { getEmailTemplate } = await import("../../../infrastructure/email/templates/notificationTemplates");
     const template = getEmailTemplate("BRAND_PENDING", brandMetadata);
@@ -144,13 +145,6 @@ export async function publishBrandUsecase(
         subject: template.subject,
         html: template.html,
       });
-      if (process.env.ADMIN_EMAIL && process.env.ADMIN_EMAIL !== "mycolobane@gmail.com") {
-        await sendEmail({
-          to: process.env.ADMIN_EMAIL,
-          subject: template.subject,
-          html: template.html,
-        });
-      }
     }
   } catch (notifErr) {
     console.error("[publishBrandUsecase] Admin notification failed:", notifErr);

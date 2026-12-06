@@ -72,40 +72,33 @@ export async function createBrandController(req: Request, res: Response) {
       description: description || ""
     };
 
-    // 1. Notify all admins in database (creates in-app notification + sends email via notificationTemplates)
+    // 1. Notify admins in-app in colobane-admin (email sent once below strictly to Gmail)
     try {
       const { broadcastToAdmins } = await import("../../../core/services/notificationService");
       await broadcastToAdmins(
         "BRAND_PENDING",
         "Nouvelle demande de vendeur",
         `La boutique "${name}" attend votre approbation.`,
-        brandMetadata
+        brandMetadata,
+        { skipEmail: true }
       );
     } catch (e) {
       console.error("Failed to notify admins:", e);
     }
 
-    // 2. Explicitly send email notification to mycolobane@gmail.com and process.env.ADMIN_EMAIL
-    const adminRecipients = new Set<string>();
-    adminRecipients.add("mycolobane@gmail.com");
-    if (process.env.ADMIN_EMAIL) {
-      adminRecipients.add(process.env.ADMIN_EMAIL);
-    }
-
+    // 2. Send a single email strictly to mycolobane@gmail.com
     const { getEmailTemplate } = await import("../../email/templates/notificationTemplates");
     const adminEmailTemplate = getEmailTemplate("BRAND_PENDING", brandMetadata);
 
-    for (const recipient of adminRecipients) {
-      try {
-        await sendEmail({
-          to: recipient,
-          subject: adminEmailTemplate?.subject || `🆕 Nouvelle demande de vendeur: ${name}`,
-          html: adminEmailTemplate?.html || getAdminNotificationTemplate(user?.name || "Vendeur", name, slug)
-        });
-        console.log(`[createBrand] Admin notification sent to ${recipient}`);
-      } catch (emailErr) {
-        console.error(`[createBrand] Admin notification to ${recipient} failed:`, emailErr);
-      }
+    try {
+      await sendEmail({
+        to: "mycolobane@gmail.com",
+        subject: adminEmailTemplate?.subject || `🆕 Nouvelle demande de vendeur: ${name}`,
+        html: adminEmailTemplate?.html || getAdminNotificationTemplate(user?.name || "Vendeur", name, slug)
+      });
+      console.log("[createBrand] Admin notification email sent to mycolobane@gmail.com");
+    } catch (emailErr) {
+      console.error("[createBrand] Admin notification to mycolobane@gmail.com failed:", emailErr);
     }
 
     return res.status(201).json({

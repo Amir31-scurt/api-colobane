@@ -11,6 +11,7 @@ interface SendNotificationInput {
   title: string;
   message: string;
   metadata?: any;
+  skipEmail?: boolean;
 }
 
 export async function sendNotification(input: SendNotificationInput) {
@@ -25,20 +26,22 @@ export async function sendNotification(input: SendNotificationInput) {
   });
 
   // 📧 EMAIL
-  try {
-    const user = await prisma.user.findUnique({ where: { id: input.userId } });
-    if (user && user.email) {
-      const template = getEmailTemplate(input.type, input.metadata || {});
-      if (template) {
-        await sendEmail({
-          to: user.email,
-          subject: template.subject,
-          html: template.html
-        });
+  if (!input.skipEmail) {
+    try {
+      const user = await prisma.user.findUnique({ where: { id: input.userId } });
+      if (user && user.email) {
+        const template = getEmailTemplate(input.type, input.metadata || {});
+        if (template) {
+          await sendEmail({
+            to: user.email,
+            subject: template.subject,
+            html: template.html
+          });
+        }
       }
+    } catch (err) {
+      console.error("Email notification error:", err);
     }
-  } catch (err) {
-    console.error("Email notification error:", err);
   }
 
   // 🔔 PUSH (effet secondaire)
@@ -72,15 +75,30 @@ export async function sendNotification(input: SendNotificationInput) {
   return notification;
 }
 
-export async function broadcastToAdmins(type: string, title: string, message: string, metadata: any) {
+export async function broadcastToAdmins(
+  type: string,
+  title: string,
+  message: string,
+  metadata: any,
+  options?: { skipEmail?: boolean }
+): Promise<Set<string>> {
   const admins = await prisma.user.findMany({ where: { role: "ADMIN" } });
+  const emailedAddresses = new Set<string>();
+  const hasEmailTemplate = !options?.skipEmail && Boolean(getEmailTemplate(type, metadata || {}));
+
   for (const admin of admins) {
     await sendNotification({
       userId: admin.id,
       type,
       title,
       message,
-      metadata
+      metadata,
+      skipEmail: options?.skipEmail,
     });
+    if (hasEmailTemplate && admin.email) {
+      emailedAddresses.add(admin.email.trim().toLowerCase());
+    }
   }
+
+  return emailedAddresses;
 }
