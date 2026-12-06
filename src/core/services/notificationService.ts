@@ -20,6 +20,7 @@ export async function sendNotification(input: SendNotificationInput) {
       type: input.type,
       title: input.title,
       message: input.message,
+      ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
     }
   });
 
