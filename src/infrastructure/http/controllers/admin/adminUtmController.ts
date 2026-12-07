@@ -300,52 +300,101 @@ export async function adminListUtmEventsController(req: Request, res: Response) 
 }
 
 /**
- * GET /admin/utm/links
- * Lists saved UTM links enriched with live visits, unique visitors, and conversion stats.
+ * GET /admin/utm/links?range=7d|30d|90d|all&source=
+ * Lists saved UTM links enriched with live visits, unique visitors, conversion breakdown,
+ * last activity, 24h visits, and mobile share — plus untracked active UTM combinations detected in traffic.
  */
 export async function adminListUtmLinksController(req: Request, res: Response) {
   try {
-    const links = await prisma.utmLink.findMany({
-      orderBy: { createdAt: "desc" },
-    });
+    const range = (req.query.range as string) || "all";
+    const sourceFilter =
+      typeof req.query.source === "string" && req.query.source.trim()
+        ? req.query.source.trim().toLowerCase()
+        : undefined;
 
-    if (links.length === 0) {
-      return res.json({ items: [] });
+    const since = getStartDate(range);
+    const linkWhere: any = {};
+    if (sourceFilter) linkWhere.utmSource = sourceFilter;
+
+    const eventWhere: any = {};
+    if (since) eventWhere.createdAt = { gte: since };
+    if (sourceFilter) eventWhere.utmSource = sourceFilter;
+
+    const [links, events] = await Promise.all([
+      prisma.utmLink.findMany({
+        where: linkWhere,
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.utmEvent.findMany({
+        where: eventWhere,
+        select: {
+          eventType: true,
+          utmSource: true,
+          utmMedium: true,
+          utmCampaign: true,
+          utmContent: true,
+          landingPath: true,
+          deviceType: true,
+          visitorId: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    const nowMs = Date.now();
+    const dayAgoMs = nowMs - 24 * 60 * 60 * 1000;
+
+    // Count how many saved links share the same (source, medium, campaign) tuple
+    // so we only fall back on null ev.utmContent when there is no competing content variant.
+    const tupleCount = new Map<string, number>();
+    for (const l of links) {
+      const key = `${l.utmSource}__${l.utmMedium || ""}__${l.utmCampaign || ""}`;
+      tupleCount.set(key, (tupleCount.get(key) || 0) + 1);
     }
 
-    const sources = Array.from(new Set(links.map((l) => l.utmSource)));
-    const events = await prisma.utmEvent.findMany({
-      where: { utmSource: { in: sources } },
-      select: {
-        eventType: true,
-        utmSource: true,
-        utmMedium: true,
-        utmCampaign: true,
-        utmContent: true,
-        visitorId: true,
-      },
-    });
+    const matchedEventIndexes = new Set<number>();
 
     const enriched = links.map((link) => {
       let visits = 0;
+      let recentVisits24h = 0;
+      let mobileVisits = 0;
       let conversions = 0;
       let sellerApplications = 0;
       let signups = 0;
+      let orders = 0;
+      let lastActivityMs = 0;
       const visitors = new Set<string>();
 
-      for (const ev of events) {
+      const tupleKey = `${link.utmSource}__${link.utmMedium || ""}__${link.utmCampaign || ""}`;
+      const isUniqueTuple = (tupleCount.get(tupleKey) || 0) === 1;
+
+      for (let i = 0; i < events.length; i++) {
+        const ev = events[i];
         if (ev.utmSource !== link.utmSource) continue;
         if (link.utmMedium && ev.utmMedium !== link.utmMedium) continue;
         if (link.utmCampaign && ev.utmCampaign !== link.utmCampaign) continue;
-        if (link.utmContent && ev.utmContent !== link.utmContent) continue;
+        if (link.utmContent) {
+          if (ev.utmContent) {
+            if (ev.utmContent !== link.utmContent) continue;
+          } else if (!isUniqueTuple) {
+            continue;
+          }
+        }
 
+        matchedEventIndexes.add(i);
+        const evMs = ev.createdAt.getTime();
+        if (evMs > lastActivityMs) lastActivityMs = evMs;
         if (ev.visitorId) visitors.add(ev.visitorId);
+
         if (ev.eventType === "VISIT") {
           visits++;
+          if (evMs >= dayAgoMs) recentVisits24h++;
+          if (ev.deviceType === "mobile") mobileVisits++;
         } else {
           conversions++;
           if (ev.eventType === "SELLER_APPLICATION") sellerApplications++;
-          if (ev.eventType === "SIGNUP") signups++;
+          else if (ev.eventType === "SIGNUP") signups++;
+          else if (ev.eventType === "ORDER") orders++;
         }
       }
 
@@ -353,16 +402,118 @@ export async function adminListUtmLinksController(req: Request, res: Response) {
         ...link,
         stats: {
           visits,
+          recentVisits24h,
           uniqueVisitors: visitors.size,
           conversions,
           sellerApplications,
           signups,
+          orders,
           conversionRate: visits > 0 ? Number(((conversions / visits) * 100).toFixed(1)) : 0,
+          mobilePct: visits > 0 ? Math.round((mobileVisits / visits) * 100) : 0,
+          lastActivityAt: lastActivityMs > 0 ? new Date(lastActivityMs).toISOString() : null,
         },
       };
     });
 
-    return res.json({ items: enriched });
+    // Aggregate unmatched events into "detectedLinks" so active untracked UTM traffic is surfaced
+    type DetectedBucket = {
+      utmSource: string;
+      utmMedium: string | null;
+      utmCampaign: string | null;
+      utmContent: string | null;
+      targetPath: string;
+      visits: number;
+      recentVisits24h: number;
+      mobileVisits: number;
+      conversions: number;
+      sellerApplications: number;
+      signups: number;
+      orders: number;
+      lastActivityMs: number;
+      visitors: Set<string>;
+    };
+
+    const detectedMap = new Map<string, DetectedBucket>();
+
+    for (let i = 0; i < events.length; i++) {
+      if (matchedEventIndexes.has(i)) continue;
+      const ev = events[i];
+      if (!ev.utmSource) continue;
+
+      const key = `${ev.utmSource}__${ev.utmMedium || ""}__${ev.utmCampaign || ""}__${ev.utmContent || ""}`;
+      let b = detectedMap.get(key);
+      if (!b) {
+        b = {
+          utmSource: ev.utmSource,
+          utmMedium: ev.utmMedium || null,
+          utmCampaign: ev.utmCampaign || null,
+          utmContent: ev.utmContent || null,
+          targetPath: ev.landingPath || "/",
+          visits: 0,
+          recentVisits24h: 0,
+          mobileVisits: 0,
+          conversions: 0,
+          sellerApplications: 0,
+          signups: 0,
+          orders: 0,
+          lastActivityMs: 0,
+          visitors: new Set(),
+        };
+        detectedMap.set(key, b);
+      }
+
+      const evMs = ev.createdAt.getTime();
+      if (evMs > b.lastActivityMs) b.lastActivityMs = evMs;
+      if (ev.visitorId) b.visitors.add(ev.visitorId);
+      if (ev.eventType === "VISIT") {
+        b.visits++;
+        if (evMs >= dayAgoMs) b.recentVisits24h++;
+        if (ev.deviceType === "mobile") b.mobileVisits++;
+        if (ev.landingPath && ev.landingPath !== "/register" && ev.landingPath !== "/login") {
+          b.targetPath = ev.landingPath;
+        }
+      } else {
+        b.conversions++;
+        if (ev.eventType === "SELLER_APPLICATION") b.sellerApplications++;
+        else if (ev.eventType === "SIGNUP") b.signups++;
+        else if (ev.eventType === "ORDER") b.orders++;
+      }
+    }
+
+    const detectedLinks = Array.from(detectedMap.values())
+      .map((b) => ({
+        utmSource: b.utmSource,
+        utmMedium: b.utmMedium,
+        utmCampaign: b.utmCampaign,
+        utmContent: b.utmContent,
+        targetPath: b.targetPath,
+        fullUrl: buildUtmUrl({
+          targetPath: b.targetPath,
+          utmSource: b.utmSource,
+          utmMedium: b.utmMedium,
+          utmCampaign: b.utmCampaign,
+          utmContent: b.utmContent,
+        }),
+        stats: {
+          visits: b.visits,
+          recentVisits24h: b.recentVisits24h,
+          uniqueVisitors: b.visitors.size,
+          conversions: b.conversions,
+          sellerApplications: b.sellerApplications,
+          signups: b.signups,
+          orders: b.orders,
+          conversionRate: b.visits > 0 ? Number(((b.conversions / b.visits) * 100).toFixed(1)) : 0,
+          mobilePct: b.visits > 0 ? Math.round((b.mobileVisits / b.visits) * 100) : 0,
+          lastActivityAt: b.lastActivityMs > 0 ? new Date(b.lastActivityMs).toISOString() : null,
+        },
+      }))
+      .sort((a, b) => b.stats.visits - a.stats.visits || b.stats.conversions - a.stats.conversions);
+
+    return res.json({
+      range,
+      items: enriched,
+      detectedLinks,
+    });
   } catch (err) {
     console.error("[adminListUtmLinksController]", err);
     return res.status(500).json({ error: "FAILED_TO_LIST_UTM_LINKS" });
