@@ -1,12 +1,18 @@
 import { baseEmailTemplate } from './baseTemplate';
 
 interface OrderEmailData {
+  orderId?: number;
   orderNumber: string;
   customerName: string;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
   totalAmount: number;
   deliveryFee: number;
+  deliveryZoneName?: string | null;
+  deliveryMethodName?: string | null;
   items?: Array<{
     name: string;
+    brandName?: string;
     quantity: number;
     price: number;
   }>;
@@ -254,7 +260,7 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
   const itemsHtml = data.items?.map(item => `
     <tr>
       <td style="padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
-        <strong>${item.name}</strong><br>
+        <strong>${item.name}</strong>${item.brandName ? ` <span style="color: #666; font-size: 12px;">(${item.brandName})</span>` : ''}<br>
         <span style="color: #999; font-size: 13px;">Quantité: ${item.quantity}</span>
       </td>
       <td style="padding: 12px 0; border-bottom: 1px solid #f0f0f0; text-align: right;">
@@ -263,15 +269,53 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
     </tr>
   `).join('') || '';
 
+  const rawPhone = (data.customerPhone || '').trim();
+  const cleanDigits = rawPhone.replace(/[^\d]/g, '');
+  const waDigits = cleanDigits
+    ? (cleanDigits.length === 9 ? `221${cleanDigits}` : cleanDigits)
+    : '';
+  const telHref = rawPhone ? `tel:${rawPhone.replace(/\s+/g, '')}` : '';
+  const waHref = waDigits
+    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(`Bonjour ${data.customerName}, nous confirmons la réception de votre commande #${data.orderNumber} sur Colobane.`)}`
+    : '';
+
+  const adminBase = (process.env.ADMIN_URL || process.env.ADMIN_DASHBOARD_URL || 'https://admin.mycolobane.com').replace(/\/+$/, '');
+  const orderAdminUrl = data.orderId
+    ? `${adminBase}/dashboard/orders/${data.orderId}`
+    : `${adminBase}/dashboard/orders`;
+
   const content = `
     <p>Une nouvelle commande vient d'être passée sur Colobane !</p>
     
     <div class="info-box">
-      <h3 style="margin: 0 0 15px 0; font-size: 16px; color: #333;">Détails Admin</h3>
-      <p><strong>Commande:</strong> #${data.orderNumber}</p>
-      <p><strong>Client:</strong> ${data.customerName}</p>
-      <p><strong>Montant Total:</strong> ${formatPrice(data.totalAmount)}</p>
-      <p><strong>Frais Livraison:</strong> ${formatPrice(data.deliveryFee)}</p>
+      <h3 style="margin: 0 0 15px 0; font-size: 16px; color: #333;">Détails & Contact Client</h3>
+      <p style="margin: 6px 0;"><strong>Commande :</strong> #${data.orderNumber}</p>
+      <p style="margin: 6px 0;"><strong>Client :</strong> ${data.customerName}</p>
+      ${rawPhone ? `
+        <p style="margin: 6px 0;">
+          <strong>Téléphone :</strong>
+          <a href="${telHref}" style="color: #f47738; font-weight: bold; text-decoration: none;">${rawPhone}</a>
+        </p>
+      ` : ''}
+      ${data.customerEmail ? `
+        <p style="margin: 6px 0;">
+          <strong>Email :</strong>
+          <a href="mailto:${data.customerEmail}" style="color: #333; text-decoration: underline;">${data.customerEmail}</a>
+        </p>
+      ` : ''}
+      <p style="margin: 6px 0;"><strong>Montant Total :</strong> ${formatPrice(data.totalAmount)}</p>
+      <p style="margin: 6px 0;"><strong>Frais Livraison :</strong> ${formatPrice(data.deliveryFee)}${data.deliveryZoneName ? ` (${data.deliveryZoneName})` : ''}</p>
+      ${data.deliveryMethodName ? `<p style="margin: 6px 0;"><strong>Mode :</strong> ${data.deliveryMethodName}</p>` : ''}
+      ${waHref ? `
+        <div style="margin-top: 14px;">
+          <a href="${waHref}" style="display: inline-block; background-color: #16a34a; color: #ffffff; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 13px; margin-right: 8px;">
+            Contacter sur WhatsApp
+          </a>
+          <a href="${telHref}" style="display: inline-block; background-color: #171717; color: #ffffff; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 13px;">
+            Appeler le client
+          </a>
+        </div>
+      ` : ''}
     </div>
 
     <table style="width: 100%; border-collapse: collapse;">
@@ -287,29 +331,29 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
     </table>
 
     <div style="margin: 25px 0;">
-      <h3 style="font-size: 16px; color: #333; margin-bottom: 10px;">📍 Adresse de livraison</h3>
-      <p style="color: #666; margin: 0; padding: 12px; background-color: #f8f9fa; border-radius: 6px;">
+      <h3 style="font-size: 16px; color: #333; margin-bottom: 10px;">Adresse de livraison</h3>
+      <p style="color: #666; margin: 0; padding: 12px; background-color: #f8f9fa; border-radius: 6px; white-space: pre-line;">
         ${data.deliveryAddress || 'Non spécifiée'}
       </p>
     </div>
 
     ${data.paymentMethod ? `
       <div style="margin: 25px 0;">
-        <h3 style="font-size: 16px; color: #333; margin-bottom: 10px;">💳 Mode de paiement</h3>
+        <h3 style="font-size: 16px; color: #333; margin-bottom: 10px;">Mode de paiement</h3>
         <p style="color: #666; margin: 0;">${data.paymentMethod}</p>
       </div>
     ` : ''}
   `;
 
   return {
-    subject: `🔔 NOUVELLE COMMANDE #${data.orderNumber}`,
+    subject: `NOUVELLE COMMANDE #${data.orderNumber} — ${data.customerName}`,
     html: baseEmailTemplate({
-      title: 'Nouvelle commande reçue !',
-      preheader: `Commande #${data.orderNumber} par ${data.customerName}`,
+      title: 'Nouvelle commande reçue',
+      preheader: `Commande #${data.orderNumber} par ${data.customerName}${rawPhone ? ` (${rawPhone})` : ''}`,
       content,
       ctaButton: {
         text: 'Voir sur le Dashboard',
-        url: `${process.env.ADMIN_URL || 'https://admin.mycolobane.com'}/orders/${data.orderNumber}`
+        url: orderAdminUrl
       }
     })
   };

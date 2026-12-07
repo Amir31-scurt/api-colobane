@@ -63,6 +63,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   // 3. Delivery Fee Calculation Logic
   let totalDeliveryFee = 0;
   let deliveryZoneId: number | null = null;
+  let deliveryZoneName: string | null = null;
   
   if (deliveryMethod.code === 'SELF_COLLECT') {
      // Fee is always 0 for pickup
@@ -80,6 +81,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
      
      // Set primary zone for order reference (e.g. for analytics)
      deliveryZoneId = deliveryLocation.deliveryZoneId;
+     deliveryZoneName = deliveryLocation.deliveryZone?.name || deliveryLocation.name || null;
 
      // Group products by Brand to calculate distance per vendor
      // (Simple version: Sum of distances or Max distance? Usually sum of separate deliveries)
@@ -249,8 +251,15 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   });
 
   // 8. Notifications
-  const customer = (!customerName && userId) ? await prisma.user.findUnique({ where: { id: userId } }) : null;
+  const customer = userId
+    ? await prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true, phone: true, email: true },
+      })
+    : null;
   const finalCustomerName = customerName || customer?.name || 'Client';
+  const finalCustomerPhone = customerPhone || customer?.phone || null;
+  const finalCustomerEmail = customer?.email || null;
 
   const emailMetadata = {
     orderId: order.id,
@@ -258,10 +267,15 @@ export async function createOrderUsecase(input: CreateOrderInput) {
     totalAmount: finalTotalAmount,
     deliveryFee: totalDeliveryFee,
     customerName: finalCustomerName,
+    customerPhone: finalCustomerPhone,
+    customerEmail: finalCustomerEmail,
+    deliveryZoneName,
+    deliveryMethodName: deliveryMethod.name,
     items: orderItemsData.map(item => {
       const product = products.find(p => p.id === item.productId);
       return {
         name: product?.name || 'Produit',
+        brandName: product?.brand?.name || undefined,
         quantity: item.quantity,
         price: item.unitPrice
       };
@@ -286,7 +300,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
      await broadcastToAdmins(
         NotificationType.NEW_ORDER_ADMIN,
         "Nouvelle Commande",
-        `Nouvelle commande #${orderNumber} d'un montant de ${finalTotalAmount} FCFA.`,
+        `Nouvelle commande #${orderNumber} par ${finalCustomerName}${finalCustomerPhone ? ` (${finalCustomerPhone})` : ''} — ${finalTotalAmount.toLocaleString('fr-FR')} FCFA.`,
         emailMetadata
      );
   } catch (err) {

@@ -33,6 +33,9 @@ export async function adminListOrdersUsecase(params: {
     const qNum = Number(q);
     where.OR = [
       ...(Number.isFinite(qNum) ? [{ id: qNum }] : []),
+      { orderNumber: { contains: q, mode: "insensitive" } },
+      { customerName: { contains: q, mode: "insensitive" } },
+      { customerPhone: { contains: q, mode: "insensitive" } },
       {
         user: {
           OR: [
@@ -56,12 +59,21 @@ export async function adminListOrdersUsecase(params: {
       take: pageSize,
       select: {
         id: true,
+        orderNumber: true,
         status: true,
         totalAmount: true,
         paidAt: true,
         deliveryFee: true,
         createdAt: true,
         shippingAddress: true,
+        customerName: true,
+        customerPhone: true,
+        deliveryZone: {
+          select: { id: true, name: true },
+        },
+        deliveryMethod: {
+          select: { id: true, name: true, code: true },
+        },
         user: {
           select: { id: true, name: true, email: true, phone: true },
         },

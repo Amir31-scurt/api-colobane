@@ -25,10 +25,15 @@ export const getEmailTemplate = (type: string, data: any) => {
     
     case "NEW_ORDER_ADMIN":
       return orderAdminNotificationEmail({
+        orderId: data.orderId,
         orderNumber: data.orderNumber || data.orderId,
         customerName: data.customerName || 'Client',
+        customerPhone: data.customerPhone || null,
+        customerEmail: data.customerEmail || null,
         totalAmount: data.totalAmount,
         deliveryFee: data.deliveryFee || 0,
+        deliveryZoneName: data.deliveryZoneName || null,
+        deliveryMethodName: data.deliveryMethodName || null,
         items: data.items,
         deliveryAddress: data.deliveryAddress,
         paymentMethod: data.paymentMethod,
