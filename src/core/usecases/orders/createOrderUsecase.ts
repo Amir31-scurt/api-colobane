@@ -5,6 +5,7 @@ import { calculateFinalPrice } from "../../helpers/calculateFinalPrice";
 import { sendNotification } from "../../services/notificationService";
 import { calculateDistance, calculateDeliveryFee } from "../../helpers/geoUtils";
 import { generateUniqueOrderNumber } from "../../helpers/orderNumberGenerator";
+import { buildSellerOrderMagicUrl } from "../../helpers/sellerOrderToken";
 
 interface OrderItemInput {
   productId: number;
@@ -47,7 +48,8 @@ export async function createOrderUsecase(input: CreateOrderInput) {
       brand: { 
         include: { 
           promotions: true,
-          location: { include: { deliveryZone: true } } // Fetch Brand Location
+          location: { include: { deliveryZone: true } }, // Fetch Brand Location
+          owner: { select: { id: true, name: true, email: true, phone: true } }
         } 
       },
       promotions: true,
@@ -261,6 +263,54 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   const finalCustomerPhone = customerPhone || customer?.phone || null;
   const finalCustomerEmail = customer?.email || null;
 
+  // Group items by Brand to notify each seller & include 1-click seller WhatsApp/magic links in admin email
+  const brandMap = new Map<
+    number,
+    {
+      brandId: number;
+      brandName: string;
+      ownerId: number;
+      phone: string | null;
+      items: Array<{ name: string; quantity: number; price: number }>;
+      subtotal: number;
+      magicUrl: string;
+    }
+  >();
+
+  for (const item of orderItemsData) {
+    const product = products.find((p) => p.id === item.productId);
+    if (!product?.brand) continue;
+    const b = product.brand;
+    let entry = brandMap.get(b.id);
+    if (!entry) {
+      entry = {
+        brandId: b.id,
+        brandName: b.name,
+        ownerId: b.ownerId,
+        phone: b.phone || b.owner?.phone || null,
+        items: [],
+        subtotal: 0,
+        magicUrl: buildSellerOrderMagicUrl(order.id, b.id),
+      };
+      brandMap.set(b.id, entry);
+    }
+    entry.items.push({
+      name: product.name,
+      quantity: item.quantity,
+      price: item.unitPrice,
+    });
+    entry.subtotal += item.unitPrice * item.quantity;
+  }
+
+  const sellerSummaries = Array.from(brandMap.values()).map((s) => ({
+    brandId: s.brandId,
+    brandName: s.brandName,
+    phone: s.phone,
+    subtotal: s.subtotal,
+    magicUrl: s.magicUrl,
+    itemsSummary: s.items.map((i) => `${i.name} (x${i.quantity})`).join(", "),
+  }));
+
   const emailMetadata = {
     orderId: order.id,
     orderNumber,
@@ -280,6 +330,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
         price: item.unitPrice
       };
     }),
+    sellers: sellerSummaries,
     deliveryAddress: shippingAddress,
     paymentMethod: paymentProvider,
   };
@@ -292,6 +343,32 @@ export async function createOrderUsecase(input: CreateOrderInput) {
       message: `Votre commande #${orderNumber} a été créée avec succès. Montant total: ${finalTotalAmount} FCFA.`,
       metadata: emailMetadata
     });
+  }
+
+  // Notify each Seller (in-app + email with 1-click magic link — no login required)
+  for (const seller of brandMap.values()) {
+    try {
+      await sendNotification({
+        userId: seller.ownerId,
+        type: NotificationType.NEW_ORDER_FOR_SELLER,
+        title: `Nouvelle commande #${orderNumber}`,
+        message: `${seller.items.map((i) => `${i.name} (x${i.quantity})`).join(", ")} — ${seller.subtotal.toLocaleString("fr-FR")} FCFA.`,
+        metadata: {
+          orderId: order.id,
+          orderNumber,
+          brandId: seller.brandId,
+          brandName: seller.brandName,
+          customerName: finalCustomerName,
+          sellerSubtotal: seller.subtotal,
+          deliveryZoneName,
+          deliveryMethodName: deliveryMethod.name,
+          items: seller.items,
+          sellerMagicUrl: seller.magicUrl,
+        },
+      });
+    } catch (err) {
+      console.error(`Failed to notify seller (brand ${seller.brandId}) of new order:`, err);
+    }
   }
 
   // Notify Admins

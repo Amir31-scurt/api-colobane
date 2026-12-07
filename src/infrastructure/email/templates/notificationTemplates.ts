@@ -4,7 +4,8 @@ import {
   orderDeliveredEmail,
   orderCancelledEmail,
   paymentConfirmedEmail,
-  orderAdminNotificationEmail
+  orderAdminNotificationEmail,
+  orderSellerNotificationEmail
 } from './orderEmailTemplates';
 
 export const getEmailTemplate = (type: string, data: any) => {
@@ -35,9 +36,22 @@ export const getEmailTemplate = (type: string, data: any) => {
         deliveryZoneName: data.deliveryZoneName || null,
         deliveryMethodName: data.deliveryMethodName || null,
         items: data.items,
+        sellers: data.sellers,
         deliveryAddress: data.deliveryAddress,
         paymentMethod: data.paymentMethod,
         trackingUrl
+      });
+
+    case "NEW_ORDER_FOR_SELLER":
+      return orderSellerNotificationEmail({
+        orderNumber: data.orderNumber || String(data.orderId || ''),
+        brandName: data.brandName || 'Votre boutique',
+        customerName: data.customerName || 'Client Colobane',
+        sellerSubtotal: Number(data.sellerSubtotal || data.totalAmount || 0),
+        deliveryZoneName: data.deliveryZoneName || null,
+        deliveryMethodName: data.deliveryMethodName || null,
+        items: data.items || [],
+        sellerMagicUrl: data.sellerMagicUrl || `${process.env.FRONTEND_URL || 'https://mycolobane.com'}`,
       });
 
     case "ORDER_PAID":

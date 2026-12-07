@@ -1,5 +1,14 @@
 import { baseEmailTemplate } from './baseTemplate';
 
+interface OrderSellerSummary {
+  brandId: number;
+  brandName: string;
+  phone?: string | null;
+  subtotal: number;
+  magicUrl: string;
+  itemsSummary: string;
+}
+
 interface OrderEmailData {
   orderId?: number;
   orderNumber: string;
@@ -16,6 +25,7 @@ interface OrderEmailData {
     quantity: number;
     price: number;
   }>;
+  sellers?: OrderSellerSummary[];
   deliveryAddress?: string;
   paymentMethod?: string;
   trackingUrl?: string;
@@ -284,6 +294,34 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
     ? `${adminBase}/dashboard/orders/${data.orderId}`
     : `${adminBase}/dashboard/orders`;
 
+  const sellersHtml = (data.sellers && data.sellers.length > 0)
+    ? `
+      <div style="margin: 25px 0;">
+        <h3 style="font-size: 16px; color: #333; margin-bottom: 10px;">Boutiques à prévenir (WhatsApp 1-clic + lien vendeur)</h3>
+        ${data.sellers.map((s) => {
+          const sDigits = (s.phone || '').replace(/[^\d]/g, '');
+          const sWa = sDigits ? (sDigits.length === 9 ? `221${sDigits}` : sDigits) : '';
+          const sMsg = `Bonjour ${s.brandName}, vous avez reçu une commande Colobane #${data.orderNumber} : ${s.itemsSummary} (${formatPrice(s.subtotal)}). Confirmez en 1 clic si le colis est prêt (sans connexion) : ${s.magicUrl}`;
+          const sWaHref = sWa ? `https://wa.me/${sWa}?text=${encodeURIComponent(sMsg)}` : '';
+          return `
+            <div style="padding: 12px; background-color: #f8f9fa; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 10px;">
+              <p style="margin: 0 0 6px 0;"><strong>${s.brandName}</strong>${s.phone ? ` · ${s.phone}` : ''} — <strong>${formatPrice(s.subtotal)}</strong></p>
+              <p style="margin: 0 0 10px 0; color: #666; font-size: 13px;">${s.itemsSummary}</p>
+              ${sWaHref ? `
+                <a href="${sWaHref}" style="display: inline-block; background-color: #16a34a; color: #ffffff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 12px; margin-right: 8px;">
+                  Prévenir sur WhatsApp
+                </a>
+              ` : ''}
+              <a href="${s.magicUrl}" style="display: inline-block; background-color: #f47738; color: #ffffff; padding: 8px 14px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 12px;">
+                Lien vendeur
+              </a>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+    : '';
+
   const content = `
     <p>Une nouvelle commande vient d'être passée sur Colobane !</p>
     
@@ -317,6 +355,8 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
         </div>
       ` : ''}
     </div>
+
+    ${sellersHtml}
 
     <table style="width: 100%; border-collapse: collapse;">
       <thead>
@@ -356,6 +396,88 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
         url: orderAdminUrl
       }
     })
+  };
+}
+
+/**
+ * Seller New Order Notification Email (with 1-click magic link — no dashboard login required)
+ */
+export function orderSellerNotificationEmail(data: {
+  orderNumber: string;
+  brandName: string;
+  customerName: string;
+  sellerSubtotal: number;
+  deliveryZoneName?: string | null;
+  deliveryMethodName?: string | null;
+  items: Array<{ name: string; quantity: number; price: number }>;
+  sellerMagicUrl: string;
+}): { subject: string; html: string } {
+  const itemsHtml = data.items
+    .map(
+      (item) => `
+    <tr>
+      <td style="padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
+        <strong>${item.name}</strong><br>
+        <span style="color: #999; font-size: 13px;">Quantité : ${item.quantity}</span>
+      </td>
+      <td style="padding: 12px 0; border-bottom: 1px solid #f0f0f0; text-align: right; font-weight: 600;">
+        ${formatPrice(item.price * item.quantity)}
+      </td>
+    </tr>
+  `
+    )
+    .join("");
+
+  const supportWa = (process.env.COLOBANE_WHATSAPP_NUMBER || "221707813382").replace(/[^\d]/g, "");
+  const waReadyHref = `https://wa.me/${supportWa}?text=${encodeURIComponent(
+    `Bonjour Colobane, je suis ${data.brandName}. Je confirme que la commande #${data.orderNumber} est prête pour le livreur.`
+  )}`;
+
+  const content = `
+    <p>Bonjour <strong>${data.brandName}</strong>,</p>
+    <p>Bonne nouvelle ! Vous venez de recevoir une commande sur Colobane (<strong>#${data.orderNumber}</strong>).</p>
+
+    <div class="info-box">
+      <h3 style="margin: 0 0 12px 0; font-size: 16px; color: #333;">Vos articles commandés</h3>
+      <table style="width: 100%; border-collapse: collapse;">
+        ${itemsHtml}
+        <tr style="border-top: 2px solid #f47738;">
+          <td style="padding: 14px 0; font-size: 16px; font-weight: bold;">Montant de vos articles</td>
+          <td style="padding: 14px 0; text-align: right; font-size: 16px; font-weight: bold; color: #f47738;">
+            ${formatPrice(data.sellerSubtotal)}
+          </td>
+        </tr>
+      </table>
+      <p style="margin: 10px 0 0 0; font-size: 13px; color: #666;">
+        <strong>Client :</strong> ${data.customerName}<br>
+        ${data.deliveryZoneName ? `<strong>Zone de livraison :</strong> ${data.deliveryZoneName}<br>` : ""}
+        ${data.deliveryMethodName ? `<strong>Mode :</strong> ${data.deliveryMethodName}` : ""}
+      </p>
+    </div>
+
+    <p style="margin-top: 20px; font-size: 14px; color: #333;">
+      Cliquez ci-dessous pour confirmer en 1 clic que le colis est prêt pour le passage du livreur (aucune connexion requise) :
+    </p>
+
+    <p style="margin-top: 16px; font-size: 13px; color: #666;">
+      Vous préférez répondre sur WhatsApp ?
+      <a href="${waReadyHref}" style="color: #16a34a; font-weight: bold; text-decoration: underline;">
+        Confirmer directement sur WhatsApp Colobane
+      </a>
+    </p>
+  `;
+
+  return {
+    subject: `Nouvelle commande Colobane #${data.orderNumber} — ${formatPrice(data.sellerSubtotal)}`,
+    html: baseEmailTemplate({
+      title: "Nouvelle commande reçue",
+      preheader: `${data.brandName} : commande #${data.orderNumber} (${formatPrice(data.sellerSubtotal)})`,
+      content,
+      ctaButton: {
+        text: "Confirmer le colis (sans connexion)",
+        url: data.sellerMagicUrl,
+      },
+    }),
   };
 }
 
