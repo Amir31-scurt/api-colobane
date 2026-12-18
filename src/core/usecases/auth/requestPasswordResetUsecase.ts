@@ -5,28 +5,34 @@ import { resetPasswordTemplate } from "../../../infrastructure/email/templates/r
 import crypto from "crypto";
 
 export async function requestPasswordResetUsecase(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return;
+
   const user = await prisma.user.findUnique({
-    where: { email }
+    where: { email: normalizedEmail }
   });
 
-  if (!user) {
-    // on ne leak pas que l'email n'existe pas
+  if (!user || !user.email || user.isBlocked) {
+    // Ne révèle pas l'existence ni le statut du compte
     return;
   }
 
-  const token = crypto.randomBytes(32).toString("hex");
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
   const expiresAt = new Date();
   expiresAt.setHours(expiresAt.getHours() + 1); // valable 1h
 
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      resetPasswordToken: token,
+      resetPasswordToken: hashedToken,
       resetPasswordExpiresAt: expiresAt
     }
   });
 
-  const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
+  // Toujours construire l'URL depuis la configuration serveur (jamais depuis Host/Origin)
+  const frontendUrl = (process.env.FRONTEND_URL || "https://mycolobane.com").replace(/\/+$/, "");
+  const resetLink = `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
 
   await sendEmail({
     to: user.email,

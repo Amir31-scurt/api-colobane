@@ -1,18 +1,31 @@
 // src/core/usecases/auth/resetPasswordUsecase
 import { prisma } from "../../../infrastructure/prisma/prismaClient";
 import bcrypt from "bcrypt";
+import crypto from "crypto";
 
 export async function resetPasswordUsecase(token: string, newPassword: string) {
+  const cleanToken = typeof token === "string" ? token.trim() : "";
+  if (!cleanToken) {
+    throw new Error("INVALID_OR_EXPIRED_TOKEN");
+  }
+
+  if (typeof newPassword !== "string" || newPassword.length < 8) {
+    throw new Error("WEAK_PASSWORD");
+  }
+
+  const hashedToken = crypto.createHash("sha256").update(cleanToken).digest("hex");
+
+  // Match hashed token (plus legacy plaintext during 1h transition window)
   const user = await prisma.user.findFirst({
     where: {
-      resetPasswordToken: token,
+      resetPasswordToken: { in: [hashedToken, cleanToken] },
       resetPasswordExpiresAt: {
         gt: new Date()
       }
     }
   });
 
-  if (!user) {
+  if (!user || user.isBlocked) {
     throw new Error("INVALID_OR_EXPIRED_TOKEN");
   }
 

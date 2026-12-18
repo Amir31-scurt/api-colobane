@@ -146,7 +146,10 @@ export async function refreshTokenController(req: AuthRequest, res: Response) {
 }
 
 export async function requestPasswordResetController(req: AuthRequest, res: Response) {
-  const { email } = req.body;
+  const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+  if (!email) {
+    return res.status(400).json({ message: "Adresse email requise." });
+  }
   await requestPasswordResetUsecase(email);
   return res.json({
     message: "Si un compte existe avec cet email, un lien de réinitialisation a été généré."
@@ -155,10 +158,19 @@ export async function requestPasswordResetController(req: AuthRequest, res: Resp
 
 export async function resetPasswordController(req: AuthRequest, res: Response) {
   try {
-    const { token, newPassword } = req.body;
+    const token = typeof req.body?.token === "string" ? req.body.token : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+
+    if (!token || !newPassword) {
+      return res.status(400).json({ message: "Token et nouveau mot de passe requis." });
+    }
+
     await resetPasswordUsecase(token, newPassword);
     return res.json({ message: "Mot de passe réinitialisé avec succès." });
   } catch (err: any) {
+    if (err.message === "WEAK_PASSWORD") {
+      return res.status(400).json({ message: "Le mot de passe doit contenir au moins 8 caractères." });
+    }
     if (err.message === "INVALID_OR_EXPIRED_TOKEN") {
       return res.status(400).json({ message: "Token invalide ou expiré." });
     }

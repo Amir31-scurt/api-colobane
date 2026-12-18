@@ -22,7 +22,13 @@ export async function facebookLogin(input: FacebookLoginInput) {
   // 1. Verify token with Facebook
   let fbUser: FacebookUser;
   try {
-    const response = await axios.get<FacebookUser>(`https://graph.facebook.com/me?access_token=${input.token}&fields=id,name,email,picture.type(large)`);
+    const response = await axios.get<FacebookUser>("https://graph.facebook.com/me", {
+      params: {
+        access_token: input.token,
+        fields: "id,name,email,picture.type(large)",
+      },
+      timeout: 8000,
+    });
     fbUser = response.data;
   } catch (error) {
     throw new Error("INVALID_FACEBOOK_TOKEN");
@@ -51,6 +57,10 @@ export async function facebookLogin(input: FacebookLoginInput) {
         data: { facebookId }
       });
     }
+  }
+
+  if (user && user.isBlocked) {
+    throw new Error("USER_BLOCKED");
   }
 
   if (!user) {
