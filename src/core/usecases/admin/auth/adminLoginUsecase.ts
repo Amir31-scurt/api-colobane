@@ -24,8 +24,8 @@ export async function adminLoginUsecase(email: string, password: string) {
   const ok = await verifyPassword(password, user.password);
   if (!ok) throw new Error("INVALID_CREDENTIALS");
 
-  // Use the actual user role in the token
-  const accessToken = signAccessToken({ sub: String(user.id), role: user.role as "ADMIN" | "SELLER" }, "4h");
+  // Short-lived admin access token (auto-refreshed via HttpOnly refresh cookie)
+  const accessToken = signAccessToken({ sub: String(user.id), role: user.role as "ADMIN" | "SELLER" }, "30m");
 
   const refreshToken = createRefreshToken({
     id: user.id,

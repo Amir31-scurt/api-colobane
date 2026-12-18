@@ -36,13 +36,10 @@ export async function sellerListOrdersUsecase(
 
     if (search) {
         const searchConditions: any[] = [
+            { orderNumber: { contains: search, mode: "insensitive" } },
+            { customerName: { contains: search, mode: "insensitive" } },
             { user: { name: { contains: search, mode: "insensitive" } } }
         ];
-
-        // If search is a number, try to match ID
-        if (!isNaN(Number(search))) {
-            searchConditions.push({ id: Number(search) });
-        }
 
         whereCondition.AND = [
             ...(whereCondition.AND || []),

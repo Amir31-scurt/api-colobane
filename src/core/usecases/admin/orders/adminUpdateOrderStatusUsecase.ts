@@ -1,26 +1,31 @@
 import { prisma } from "../../../../infrastructure/prisma/prismaClient";
 
-
 export async function adminUpdateOrderStatusUsecase(params: {
   actorId: number;
-  orderId: number;
+  orderRef: string;
   status: string;
   note?: string;
 }) {
-  const { actorId, orderId, status, note } = params;
+  const { actorId, orderRef, status, note } = params;
+  const refStr = String(orderRef ?? "").trim();
+  if (!refStr || /^\d+$/.test(refStr)) {
+    throw new Error("ORDER_NOT_FOUND");
+  }
 
-  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  const order = await prisma.order.findUnique({
+    where: { orderNumber: refStr },
+  });
   if (!order) throw new Error("ORDER_NOT_FOUND");
 
   const updated = await prisma.$transaction(async (tx) => {
     const u = await tx.order.update({
-      where: { id: orderId },
+      where: { id: order.id },
       data: { status: status as any },
     });
 
     await tx.orderStatusHistory.create({
       data: {
-        orderId,
+        orderId: order.id,
         status: status as any,
         note: note || "Admin update",
         changedBy: actorId,
@@ -32,7 +37,7 @@ export async function adminUpdateOrderStatusUsecase(params: {
         action: "ORDER_STATUS_UPDATED",
         actorId,
         entityType: "Order",
-        entityId: String(orderId),
+        entityId: order.orderNumber || String(order.id),
         meta: { from: order.status, to: status, note: note || null },
       },
     });

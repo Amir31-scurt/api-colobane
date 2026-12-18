@@ -290,7 +290,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
         phone: b.phone || b.owner?.phone || null,
         items: [],
         subtotal: 0,
-        magicUrl: buildSellerOrderMagicUrl(order.id, b.id),
+        magicUrl: buildSellerOrderMagicUrl(orderNumber, b.id),
       };
       brandMap.set(b.id, entry);
     }

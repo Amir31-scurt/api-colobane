@@ -15,6 +15,10 @@ export async function loginUsecase(email: string, password: string) {
     throw new Error("INVALID_CREDENTIALS");
   }
 
+  if (user.isBlocked) {
+    throw new Error("USER_BLOCKED");
+  }
+
   if (!user.password) {
     throw new Error("INVALID_CREDENTIALS");
   }

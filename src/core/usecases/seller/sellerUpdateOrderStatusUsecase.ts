@@ -2,7 +2,12 @@ import { prisma } from "../../../infrastructure/prisma/prismaClient";
 import { OrderStatus } from "@prisma/client";
 import { broadcastToAdmins, sendNotification } from "../../services/notificationService";
 
-export async function sellerUpdateOrderStatusUsecase(userId: number, orderId: number, newStatus: string) {
+export async function sellerUpdateOrderStatusUsecase(userId: number, orderRef: string, newStatus: string) {
+    const orderNumber = String(orderRef ?? "").trim();
+    if (!orderNumber || /^\d+$/.test(orderNumber)) {
+        throw new Error("ORDER_NOT_FOUND");
+    }
+
     // 1. Verify ownership (Seller must have items in this order)
     const brand = await prisma.brand.findFirst({
         where: { ownerId: userId }
@@ -11,7 +16,7 @@ export async function sellerUpdateOrderStatusUsecase(userId: number, orderId: nu
     if (!brand) throw new Error("NO_BRAND_FOUND");
 
     const order = await prisma.order.findUnique({
-        where: { id: orderId },
+        where: { orderNumber },
         include: {
             items: {
                 include: { product: true }
@@ -33,7 +38,7 @@ export async function sellerUpdateOrderStatusUsecase(userId: number, orderId: nu
     }
 
     const updatedOrder = await prisma.order.update({
-        where: { id: orderId },
+        where: { id: order.id },
         data: {
             status: statusEnum,
             statusHistory: {
@@ -46,17 +51,19 @@ export async function sellerUpdateOrderStatusUsecase(userId: number, orderId: nu
         }
     });
 
-    // 3. Notify Customer
-    try {
-        await sendNotification({
-            userId: order.userId,
-            type: "ORDER_STATUS_CHANGED",
-            title: "Mise à jour de commande",
-            message: `Le statut de votre commande #${order.orderNumber || order.id} est maintenant : ${newStatus}.`,
-            metadata: { orderId: order.id, status: newStatus }
-        });
-    } catch (e) {
-        console.error("Failed to notify customer:", e);
+    // 3. Notify Customer (skip if guest order without userId)
+    if (order.userId) {
+        try {
+            await sendNotification({
+                userId: order.userId,
+                type: "ORDER_STATUS_CHANGED",
+                title: "Mise à jour de commande",
+                message: `Le statut de votre commande ${order.orderNumber} est maintenant : ${newStatus}.`,
+                metadata: { orderNumber: order.orderNumber, status: newStatus }
+            });
+        } catch (e) {
+            console.error("Failed to notify customer:", e);
+        }
     }
 
     return updatedOrder;

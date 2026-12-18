@@ -17,6 +17,14 @@ export async function adminToggleUserBlockUsecase(params: {
     },
   });
 
+  // Immediately revoke all active sessions when blocking an account
+  if (isBlocked) {
+    await prisma.refreshToken.updateMany({
+      where: { userId, revoked: false },
+      data: { revoked: true, revokedAt: new Date() },
+    });
+  }
+
   await prisma.auditLog.create({
     data: {
       action: isBlocked ? "USER_BLOCKED" : "USER_UNBLOCKED",

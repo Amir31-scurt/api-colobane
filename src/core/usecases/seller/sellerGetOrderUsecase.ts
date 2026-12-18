@@ -1,18 +1,11 @@
 import { prisma } from "../../../infrastructure/prisma/prismaClient";
 
-export async function sellerGetOrderUsecase(userId: number, orderId: number) {
-    // 1. Get seller's brand to ensure ownership logic?
-    // Actually, orders are linked to brand via products? 
-    // Wait, the Order model links to User (Customer). 
-    // Sellers see orders containing their products.
-    // In a marketplace, an Order might contain items from multiple sellers.
-    // So a seller should only see items belonging to them in that order.
+export async function sellerGetOrderUsecase(userId: number, orderRef: string) {
+    const orderNumber = String(orderRef ?? "").trim();
+    if (!orderNumber || /^\d+$/.test(orderNumber)) {
+        throw new Error("ORDER_NOT_FOUND");
+    }
 
-    // Steps:
-    // 1. Find the order.
-    // 2. Filter items that belong to the seller's brand.
-    // 3. If no items belong to seller, throw Forbidden.
-    
     const brand = await prisma.brand.findFirst({
         where: { ownerId: userId }
     });
@@ -20,7 +13,7 @@ export async function sellerGetOrderUsecase(userId: number, orderId: number) {
     if (!brand) throw new Error("NO_BRAND_FOUND");
 
     const order = await prisma.order.findUnique({
-        where: { id: orderId },
+        where: { orderNumber },
         include: {
             user: {
                 select: {

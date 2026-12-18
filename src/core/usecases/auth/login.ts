@@ -35,6 +35,10 @@ export async function loginUser(input: LoginInput) {
     throw new Error("INVALID_CREDENTIALS");
   }
 
+  if (user.isBlocked) {
+    throw new Error("USER_BLOCKED");
+  }
+
   if (!user.password) {
     throw new Error("INVALID_CREDENTIALS");
   }

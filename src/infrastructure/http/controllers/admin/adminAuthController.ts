@@ -28,13 +28,24 @@ export async function adminLoginController(req: Request, res: Response) {
 
 export async function adminLogoutController(req: Request, res: Response) {
   const { refreshToken } = req.body || {};
+  const actorId = req.auth?.userId;
+
   if (refreshToken) {
     try {
       await logoutUseCase(refreshToken);
     } catch (e) {
-      console.error("[adminLogoutController] Error revoking token:", e);
+      console.error("[adminLogoutController] Error revoking refresh token:", e);
     }
   }
+
+  if (actorId) {
+    try {
+      await adminLogoutUsecase(actorId);
+    } catch (e) {
+      console.error("[adminLogoutController] Error revoking actor sessions:", e);
+    }
+  }
+
   return res.json({ success: true });
 }
 
@@ -114,10 +125,10 @@ export async function adminGoogleLoginController(req: Request, res: Response) {
       await prisma.user.update({ where: { id: user.id }, data: { googleId } });
     }
 
-    // ── 6. Issue admin JWT (4 h) and refresh token (30 d) ────────────────────
+    // ── 6. Issue short-lived admin JWT (30m) and refresh token (30d) ─────────
     const accessToken = signAccessToken(
       { sub: String(user.id), role: user.role as "ADMIN" | "SELLER" },
-      "4h"
+      "30m"
     );
 
     const refreshToken = createRefreshToken({

@@ -84,6 +84,9 @@ export async function loginController(req: Request, res: Response) {
     if (err.message === "INVALID_CREDENTIALS") {
       return res.status(401).json({ message: "Identifiants incorrects" });
     }
+    if (err.message === "USER_BLOCKED") {
+      return res.status(403).json({ message: "Votre compte a été suspendu. Contactez le support Colobane." });
+    }
     console.error(err);
     return res.status(500).json({ message: "Erreur interne" });
   }
@@ -133,6 +136,9 @@ export async function refreshTokenController(req: AuthRequest, res: Response) {
   } catch (err: any) {
     if (err.message === "INVALID_REFRESH_TOKEN") {
       return res.status(401).json({ message: "Refresh token invalide" });
+    }
+    if (err.message === "USER_BLOCKED") {
+      return res.status(403).json({ message: "Votre compte a été suspendu." });
     }
     console.error(err);
     return res.status(500).json({ message: "Erreur interne" });

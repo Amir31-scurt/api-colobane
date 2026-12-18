@@ -4,7 +4,7 @@ const PURPOSE = "SELLER_ORDER_MAGIC" as const;
 
 export interface SellerOrderMagicPayload {
   purpose: typeof PURPOSE;
-  orderId: number;
+  orderNumber: string;
   brandId: number;
 }
 
@@ -16,10 +16,10 @@ function getSigningSecret(): string {
   return secret;
 }
 
-export function signSellerOrderToken(orderId: number, brandId: number): string {
+export function signSellerOrderToken(orderNumber: string, brandId: number): string {
   const payload: SellerOrderMagicPayload = {
     purpose: PURPOSE,
-    orderId,
+    orderNumber,
     brandId,
   };
   return jwt.sign(payload, getSigningSecret(), { expiresIn: "14d" });
@@ -30,14 +30,15 @@ export function verifySellerOrderToken(token: string): SellerOrderMagicPayload |
     const decoded = jwt.verify(token, getSigningSecret()) as Partial<SellerOrderMagicPayload>;
     if (
       decoded?.purpose !== PURPOSE ||
-      typeof decoded.orderId !== "number" ||
+      typeof decoded.orderNumber !== "string" ||
+      !decoded.orderNumber.trim() ||
       typeof decoded.brandId !== "number"
     ) {
       return null;
     }
     return {
       purpose: PURPOSE,
-      orderId: decoded.orderId,
+      orderNumber: decoded.orderNumber.trim(),
       brandId: decoded.brandId,
     };
   } catch {
@@ -45,13 +46,13 @@ export function verifySellerOrderToken(token: string): SellerOrderMagicPayload |
   }
 }
 
-export function buildSellerOrderMagicUrl(orderId: number, brandId: number): string {
+export function buildSellerOrderMagicUrl(orderNumber: string, brandId: number): string {
   const base = (
     process.env.FRONTEND_URL ||
     process.env.CLIENT_URL ||
     "https://mycolobane.com"
   ).replace(/\/+$/, "");
-  const token = signSellerOrderToken(orderId, brandId);
+  const token = signSellerOrderToken(orderNumber, brandId);
   return `${base}/s/order/${encodeURIComponent(token)}`;
 }
 

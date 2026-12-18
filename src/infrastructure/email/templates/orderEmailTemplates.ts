@@ -290,8 +290,8 @@ export function orderAdminNotificationEmail(data: OrderEmailData): { subject: st
     : '';
 
   const adminBase = (process.env.ADMIN_URL || process.env.ADMIN_DASHBOARD_URL || 'https://admin.mycolobane.com').replace(/\/+$/, '');
-  const orderAdminUrl = data.orderId
-    ? `${adminBase}/dashboard/orders/${data.orderId}`
+  const orderAdminUrl = data.orderNumber
+    ? `${adminBase}/dashboard/orders/${encodeURIComponent(data.orderNumber)}`
     : `${adminBase}/dashboard/orders`;
 
   const sellersHtml = (data.sellers && data.sellers.length > 0)

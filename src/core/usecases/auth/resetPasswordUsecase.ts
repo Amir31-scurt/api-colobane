@@ -17,13 +17,21 @@ export async function resetPasswordUsecase(token: string, newPassword: string) {
   }
 
   const hashed = await bcrypt.hash(newPassword, 10);
+  const now = new Date();
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      password: hashed,
-      resetPasswordToken: null,
-      resetPasswordExpiresAt: null
-    }
-  });
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: hashed,
+        resetPasswordToken: null,
+        resetPasswordExpiresAt: null
+      }
+    }),
+    // Revoke all active refresh tokens so any hijacked session is terminated
+    prisma.refreshToken.updateMany({
+      where: { userId: user.id, revoked: false },
+      data: { revoked: true, revokedAt: now }
+    })
+  ]);
 }

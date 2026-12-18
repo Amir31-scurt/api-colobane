@@ -210,11 +210,11 @@ export async function sellerDeleteProductController(req: Request, res: Response)
 export async function sellerGetOrderController(req: Request, res: Response) {
     try {
         const userId = req.auth!.userId;
-        const orderId = Number(req.params.id);
+        const orderRef = String(req.params.id ?? "").trim();
         
         // Dynamic import to avoid circular dependencies if any
         const { sellerGetOrderUsecase } = await import("../../../../core/usecases/seller/sellerGetOrderUsecase");
-        const order = await sellerGetOrderUsecase(userId, orderId);
+        const order = await sellerGetOrderUsecase(userId, orderRef);
         
         return res.json(order);
     } catch (e: any) {
@@ -229,11 +229,11 @@ export async function sellerGetOrderController(req: Request, res: Response) {
 export async function sellerUpdateOrderStatusController(req: Request, res: Response) {
     try {
         const userId = req.auth!.userId;
-        const orderId = Number(req.params.id);
+        const orderRef = String(req.params.id ?? "").trim();
         const { status } = req.body;
 
         const { sellerUpdateOrderStatusUsecase } = await import("../../../../core/usecases/seller/sellerUpdateOrderStatusUsecase");
-        const order = await sellerUpdateOrderStatusUsecase(userId, orderId, status);
+        const order = await sellerUpdateOrderStatusUsecase(userId, orderRef, status);
         
         return res.json(order);
     } catch (e: any) {

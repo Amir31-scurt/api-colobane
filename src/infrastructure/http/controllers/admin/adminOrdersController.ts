@@ -34,10 +34,10 @@ export async function adminListOrdersController(req: Request, res: Response) {
 
 export async function adminGetOrderController(req: Request, res: Response) {
   try {
-    const orderId = Number(req.params.id);
-    if (!Number.isFinite(orderId)) return res.status(400).json({ error: "INVALID_ID" });
+    const orderRef = String(req.params.id || "").trim();
+    if (!orderRef) return res.status(400).json({ error: "INVALID_ORDER_REF" });
 
-    const data = await adminGetOrderUsecase(orderId);
+    const data = await adminGetOrderUsecase(orderRef);
     return res.json(data);
   } catch (e: any) {
     return res.status(e?.message === "ORDER_NOT_FOUND" ? 404 : 400).json({ error: e?.message || "UNKNOWN" });
@@ -46,13 +46,13 @@ export async function adminGetOrderController(req: Request, res: Response) {
 
 export async function adminUpdateOrderStatusController(req: Request, res: Response) {
   try {
-    const orderId = Number(req.params.id);
+    const orderRef = String(req.params.id || "").trim();
     const { status, note } = req.body || {};
-    if (!Number.isFinite(orderId) || !status) return res.status(400).json({ error: "INVALID_BODY" });
+    if (!orderRef || !status) return res.status(400).json({ error: "INVALID_BODY" });
 
     const updated = await adminUpdateOrderStatusUsecase({
       actorId: req.auth!.userId,
-      orderId,
+      orderRef,
       status: String(status),
       note: note ? String(note) : undefined,
     });

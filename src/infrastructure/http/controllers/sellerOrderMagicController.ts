@@ -7,7 +7,7 @@ import { NotificationType } from "../../../core/constants/notificationTypes";
 /**
  * GET /api/public/seller-order/:token
  * Public stateless magic-link endpoint allowing a seller to view ONLY their brand's
- * items for a given order without logging in.
+ * items for a given order without logging in. Strictly scoped by orderNumber (never numeric ID).
  */
 export async function getSellerMagicOrderController(req: Request, res: Response) {
   try {
@@ -18,7 +18,7 @@ export async function getSellerMagicOrderController(req: Request, res: Response)
     }
 
     const order = await prisma.order.findUnique({
-      where: { id: payload.orderId },
+      where: { orderNumber: payload.orderNumber },
       include: {
         user: { select: { name: true } },
         deliveryZone: { select: { name: true, city: true } },
@@ -50,7 +50,7 @@ export async function getSellerMagicOrderController(req: Request, res: Response)
       },
     });
 
-    if (!order || order.items.length === 0) {
+    if (!order || order.items.length === 0 || !order.orderNumber) {
       return res.status(404).json({ error: "ORDER_NOT_FOUND" });
     }
 
@@ -72,12 +72,10 @@ export async function getSellerMagicOrderController(req: Request, res: Response)
     const customerName = order.customerName || order.user?.name || "Client Colobane";
 
     return res.json({
-      orderId: order.id,
-      orderNumber: order.orderNumber || `#${order.id}`,
+      orderNumber: order.orderNumber,
       status: order.status,
       createdAt: order.createdAt,
       brand: {
-        id: brand.id,
         name: brand.name,
         logoUrl: brand.logoUrl,
       },
@@ -99,7 +97,6 @@ export async function getSellerMagicOrderController(req: Request, res: Response)
 /**
  * POST /api/public/seller-order/:token/respond
  * Body: { action: "READY" | "UNAVAILABLE", note?: string }
- * Lets a seller confirm the parcel is ready or flag an out-of-stock item in 1 tap.
  */
 export async function respondSellerMagicOrderController(req: Request, res: Response) {
   try {
@@ -118,7 +115,7 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
     }
 
     const order = await prisma.order.findUnique({
-      where: { id: payload.orderId },
+      where: { orderNumber: payload.orderNumber },
       include: {
         items: {
           where: { product: { brandId: payload.brandId } },
@@ -134,7 +131,7 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
       },
     });
 
-    if (!order || order.items.length === 0) {
+    if (!order || order.items.length === 0 || !order.orderNumber) {
       return res.status(404).json({ error: "ORDER_NOT_FOUND" });
     }
 
@@ -146,7 +143,7 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
     }
 
     const brand = order.items[0].product.brand;
-    const refLabel = order.orderNumber || `#${order.id}`;
+    const refLabel = order.orderNumber;
     const itemSummary = order.items
       .map((i) => `${i.product.name} (x${i.quantity})`)
       .join(", ");
@@ -165,6 +162,7 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
             data: {
               orderId: order.id,
               status: "PROCESSING",
+              note: note ? `Confirmé par ${brand.name} : ${note}` : `Confirmé prêt par ${brand.name}`,
             },
           }),
         ]);
@@ -176,7 +174,6 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
           `Colis prêt — ${brand.name}`,
           `${brand.name} confirme que la commande ${refLabel} (${itemSummary}) est prête pour le livreur.${note ? ` Note : ${note}` : ""}`,
           {
-            orderId: order.id,
             orderNumber: refLabel,
             brandId: brand.id,
             brandName: brand.name,
@@ -194,7 +191,6 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
           `Rupture signalée — ${brand.name}`,
           `${brand.name} signale une indisponibilité sur la commande ${refLabel} (${itemSummary}).${note ? ` Motif : ${note}` : ""}`,
           {
-            orderId: order.id,
             orderNumber: refLabel,
             brandId: brand.id,
             brandName: brand.name,
@@ -210,7 +206,7 @@ export async function respondSellerMagicOrderController(req: Request, res: Respo
     return res.json({
       ok: true,
       action,
-      orderId: order.id,
+      orderNumber: refLabel,
       status: nextStatus,
     });
   } catch (err) {

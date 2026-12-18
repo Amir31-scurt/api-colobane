@@ -1,9 +1,14 @@
 import { prisma } from "../../../../infrastructure/prisma/prismaClient";
 import { buildSellerOrderMagicUrl } from "../../../helpers/sellerOrderToken";
 
-export async function adminGetOrderUsecase(orderId: number) {
+export async function adminGetOrderUsecase(orderRef: string) {
+  const refStr = String(orderRef ?? "").trim();
+  if (!refStr || /^\d+$/.test(refStr)) {
+    throw new Error("ORDER_NOT_FOUND");
+  }
+
   const order = await prisma.order.findUnique({
-    where: { id: orderId },
+    where: { orderNumber: refStr },
     include: {
       user: { select: { id: true, name: true, email: true, phone: true, role: true } },
       items: {
@@ -77,7 +82,7 @@ export async function adminGetOrderUsecase(orderId: number) {
         itemCount: 0,
         subtotal: 0,
         itemsSummary: "",
-        magicUrl: buildSellerOrderMagicUrl(order.id, brand.id),
+        magicUrl: order.orderNumber ? buildSellerOrderMagicUrl(order.orderNumber, brand.id) : "",
         _items: [],
       };
       sellerMap.set(brand.id, entry);

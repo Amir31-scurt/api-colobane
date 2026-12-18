@@ -1,8 +1,8 @@
 // src/core/services/tokenService.ts
 import jwt from "jsonwebtoken";
 
-// Durées des tokens : 7 jours pour l'access token (idéal pour marketplace) et 30 jours pour le refresh token
-const ACCESS_TOKEN_EXPIRES_IN = (process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || "7d") as jwt.SignOptions["expiresIn"];
+// Durées des tokens : 1h pour l'access token (rafraîchi automatiquement) et 30 jours pour le refresh token
+const ACCESS_TOKEN_EXPIRES_IN = (process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || "1h") as jwt.SignOptions["expiresIn"];
 const REFRESH_TOKEN_EXPIRES_IN = (process.env.JWT_REFRESH_EXPIRES_IN || "30d") as jwt.SignOptions["expiresIn"];
 
 interface JwtPayload {
@@ -20,7 +20,10 @@ if (!JWT_ACCESS_SECRET || !JWT_REFRESH_SECRET) {
   // Ne pas jeter d'erreur au top-level pour éviter le crash au démarrage, mais dans les fonctions.
 }
 
-export function createAccessToken(payload: JwtPayload): string {
+export function createAccessToken(
+  payload: JwtPayload,
+  expiresIn: jwt.SignOptions["expiresIn"] = ACCESS_TOKEN_EXPIRES_IN
+): string {
   if (!JWT_ACCESS_SECRET) throw new Error("JWT_SECRETS_MISSING");
   
   return jwt.sign({ 
@@ -28,7 +31,7 @@ export function createAccessToken(payload: JwtPayload): string {
     sub: String(payload.id),
     type: 'access' 
   }, JWT_ACCESS_SECRET, {
-    expiresIn: ACCESS_TOKEN_EXPIRES_IN
+    expiresIn
   });
 }
 

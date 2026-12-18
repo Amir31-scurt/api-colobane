@@ -9,7 +9,10 @@ import {
 } from './orderEmailTemplates';
 
 export const getEmailTemplate = (type: string, data: any) => {
-  const trackingUrl = data.orderId ? `${process.env.CLIENT_URL || 'https://www.mycolobane.com'}/orders/${data.orderId}` : undefined;
+  const orderRef = data.orderNumber ? encodeURIComponent(String(data.orderNumber)) : undefined;
+  const trackingUrl = orderRef
+    ? `${process.env.CLIENT_URL || 'https://www.mycolobane.com'}/orders/${orderRef}`
+    : undefined;
 
   switch (type) {
     case "ORDER_CREATED":
