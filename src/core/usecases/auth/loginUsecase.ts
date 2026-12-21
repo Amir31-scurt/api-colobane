@@ -1,6 +1,6 @@
 // src/core/usecases/auth/loginUsecase
 import { prisma } from "../../../infrastructure/prisma/prismaClient";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import {
   createAccessToken,
   createRefreshToken

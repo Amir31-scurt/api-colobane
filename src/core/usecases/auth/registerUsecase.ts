@@ -1,6 +1,6 @@
 // src/core/usecases/auth/registerUsecase
 import { prisma } from "../../../infrastructure/prisma/prismaClient";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 
 interface RegisterInput {
   name: string;

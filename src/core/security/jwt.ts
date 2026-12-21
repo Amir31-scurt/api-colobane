@@ -1,4 +1,8 @@
-import jwt, { SignOptions } from "jsonwebtoken";
+import type { SignOptions } from "jsonwebtoken";
+import {
+  createAccessToken,
+  verifyAccessToken as verifyCanonicalAccessToken,
+} from "../services/tokenService";
 
 export type JwtPayload = {
   sub: string; // userId
@@ -6,30 +10,34 @@ export type JwtPayload = {
   type: "access";
 };
 
-// Unified Secret Key Logic
-// We MUST use JWT_ACCESS_SECRET to align with tokenService.ts
-const JWT_SECRET = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
-
-if (!JWT_SECRET) {
-  console.error("❌ [JWT] No secret found! Set JWT_ACCESS_SECRET in your .env");
-  throw new Error("Missing JWT_ACCESS_SECRET or JWT_SECRET in env");
-}
-
+/**
+ * Thin compatibility wrapper delegating to the canonical tokenService.ts
+ * so Admin, Seller, and Customer tokens always share one consistent secret & contract.
+ */
 export function signAccessToken(
   payload: Omit<JwtPayload, "type">,
-  expiresIn: SignOptions["expiresIn"] = (process.env.JWT_ACCESS_EXPIRES_IN || process.env.JWT_EXPIRES_IN || "7d") as SignOptions["expiresIn"]
-) {
-  const token = jwt.sign(
-    { ...payload, type: "access" },
-    JWT_SECRET as string,
-    { expiresIn }
+  expiresIn?: SignOptions["expiresIn"]
+): string {
+  return createAccessToken(
+    {
+      id: Number(payload.sub),
+      sub: payload.sub,
+      role: payload.role,
+      email: null,
+      phone: "",
+    },
+    expiresIn
   );
-
-  return token;
 }
 
 export function verifyAccessToken(token: string): JwtPayload {
-  const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
-  if (decoded.type !== "access") throw new Error("INVALID_TOKEN_TYPE");
-  return decoded;
+  const decoded = verifyCanonicalAccessToken(token);
+  const sub = decoded.sub ?? String(decoded.id);
+  if (!sub) throw new Error("TOKEN_MISSING_USER_ID");
+
+  return {
+    sub,
+    role: decoded.role as JwtPayload["role"],
+    type: "access",
+  };
 }

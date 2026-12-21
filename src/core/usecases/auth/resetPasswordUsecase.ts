@@ -1,6 +1,6 @@
 // src/core/usecases/auth/resetPasswordUsecase
 import { prisma } from "../../../infrastructure/prisma/prismaClient";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import crypto from "crypto";
 
 export async function resetPasswordUsecase(token: string, newPassword: string) {
