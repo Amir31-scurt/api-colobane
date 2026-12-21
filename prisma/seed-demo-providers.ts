@@ -1,7 +1,7 @@
 // prisma/seed-demo-providers.ts
 // Crée des prestataires et services de démo réalistes pour tester le catalogue
 import { PrismaClient } from "@prisma/client";
-import * as bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
