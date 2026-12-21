@@ -34,6 +34,7 @@ import contactRoutes from "./infrastructure/http/routes/contactRoutes";
 import aiRoutes from "./infrastructure/http/routes/aiRoutes";
 import serviceRoutes from "./infrastructure/http/routes/serviceRoutes";
 import utmRoutes from "./infrastructure/http/routes/utmRoutes";
+import whatsappRoutes from "./infrastructure/http/routes/whatsappRoutes";
 import debugRoutes from "./infrastructure/http/routes/debugRoutes";
 const app = express();
 
@@ -105,6 +106,7 @@ app.use("/api/contact", contactRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/services", serviceRoutes);
 app.use("/api/utm", utmRoutes);
+app.use("/api/whatsapp", whatsappRoutes);
 
 
 // Debug & Swagger docs: development only (never exposed in production)

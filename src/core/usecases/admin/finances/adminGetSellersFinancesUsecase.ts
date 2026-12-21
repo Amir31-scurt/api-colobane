@@ -1,36 +1,81 @@
 import { prisma } from "../../../../infrastructure/prisma/prismaClient";
 
+/**
+ * Fetches financial summaries for all sellers in O(1) batched queries (4 queries total)
+ * instead of 3N+1 queries per seller.
+ */
 export async function adminGetSellersFinancesUsecase() {
     const sellers = await prisma.user.findMany({
         where: { role: "SELLER" },
-        include: {
-            brands: true
-        }
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+        },
     });
 
-    const results = await Promise.all(sellers.map(async (seller) => {
-        // Re-use logic or implement here for efficiency
-        const orderItems = await prisma.orderItem.findMany({
+    if (sellers.length === 0) return [];
+
+    const sellerIds = sellers.map((s) => s.id);
+
+    const [orderItems, feeGroups, payoutGroups] = await Promise.all([
+        prisma.orderItem.findMany({
             where: {
-                product: { brand: { ownerId: seller.id } },
+                product: { brand: { ownerId: { in: sellerIds } } },
                 order: {
-                    status: { in: ["PAID", "PROCESSING", "SHIPPED", "COMPLETED", "DELIVERED"] }
-                }
-            }
-        });
+                    status: { in: ["PAID", "PROCESSING", "SHIPPED", "COMPLETED", "DELIVERED"] },
+                },
+            },
+            select: {
+                unitPrice: true,
+                quantity: true,
+                product: {
+                    select: {
+                        brand: {
+                            select: { ownerId: true },
+                        },
+                    },
+                },
+            },
+        }),
+        prisma.feeRecord.groupBy({
+            by: ["sellerId"],
+            where: { sellerId: { in: sellerIds } },
+            _sum: { appliedAmount: true },
+        }),
+        prisma.payout.groupBy({
+            by: ["sellerId"],
+            where: { sellerId: { in: sellerIds }, status: "PAID" },
+            _sum: { amount: true },
+        }),
+    ]);
 
-        const grossRevenue = orderItems.reduce((acc: number, item: any) => acc + (item.unitPrice * item.quantity), 0);
+    const grossBySeller = new Map<number, number>();
+    for (const item of orderItems) {
+        const ownerId = item.product?.brand?.ownerId;
+        if (!ownerId) continue;
+        grossBySeller.set(
+            ownerId,
+            (grossBySeller.get(ownerId) || 0) + item.unitPrice * item.quantity
+        );
+    }
 
-        const feeRecords = await prisma.feeRecord.findMany({
-            where: { sellerId: seller.id }
-        });
-        const totalCommissions = feeRecords.reduce((acc: number, fee: any) => acc + fee.appliedAmount, 0);
+    const commissionsBySeller = new Map<number, number>();
+    for (const g of feeGroups) {
+        if (g.sellerId !== null) {
+            commissionsBySeller.set(g.sellerId, g._sum.appliedAmount || 0);
+        }
+    }
 
-        const payouts = await prisma.payout.findMany({
-            where: { sellerId: seller.id, status: "PAID" }
-        });
-        const totalPayouts = payouts.reduce((acc: number, p: any) => acc + p.amount, 0);
+    const payoutsBySeller = new Map<number, number>(
+        payoutGroups.map((g) => [g.sellerId, g._sum.amount || 0])
+    );
 
+    return sellers.map((seller) => {
+        const grossRevenue = grossBySeller.get(seller.id) || 0;
+        const totalCommissions = commissionsBySeller.get(seller.id) || 0;
+        const totalPayouts = payoutsBySeller.get(seller.id) || 0;
         const netRevenue = grossRevenue - totalCommissions;
         const balance = netRevenue - totalPayouts;
 
@@ -42,9 +87,7 @@ export async function adminGetSellersFinancesUsecase() {
             grossRevenue,
             totalCommissions,
             totalPayouts,
-            balance
+            balance,
         };
-    }));
-
-    return results;
+    });
 }

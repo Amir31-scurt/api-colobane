@@ -1,5 +1,3 @@
-import { PushSendJobData } from "../../infrastructure/jobs/jobTypes";
-import { pushQueue } from "../../infrastructure/jobs/queues";
 import { prisma } from "../../infrastructure/prisma/prismaClient";
 import { sendExpoPush } from "./push/expoPushService";
 import { sendEmail } from "../../infrastructure/email/resendProvider";
@@ -12,6 +10,8 @@ interface SendNotificationInput {
   message: string;
   metadata?: any;
   skipEmail?: boolean;
+  /** Optional pre-fetched email to avoid an extra user.findUnique query */
+  recipientEmail?: string | null;
 }
 
 export async function sendNotification(input: SendNotificationInput) {
@@ -22,20 +22,27 @@ export async function sendNotification(input: SendNotificationInput) {
       title: input.title,
       message: input.message,
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
-    }
+    },
   });
 
   // 📧 EMAIL
   if (!input.skipEmail) {
     try {
-      const user = await prisma.user.findUnique({ where: { id: input.userId } });
-      if (user && user.email) {
-        const template = getEmailTemplate(input.type, input.metadata || {});
-        if (template) {
+      const template = getEmailTemplate(input.type, input.metadata || {});
+      if (template) {
+        let email = input.recipientEmail;
+        if (email === undefined) {
+          const user = await prisma.user.findUnique({
+            where: { id: input.userId },
+            select: { email: true },
+          });
+          email = user?.email ?? null;
+        }
+        if (email) {
           await sendEmail({
-            to: user.email,
+            to: email,
             subject: template.subject,
-            html: template.html
+            html: template.html,
           });
         }
       }
@@ -44,7 +51,7 @@ export async function sendNotification(input: SendNotificationInput) {
     }
   }
 
-  // 🔔 PUSH (effet secondaire)
+  // 🔔 PUSH (side effect)
   await sendExpoPush({
     userId: input.userId,
     title: input.title,
@@ -52,29 +59,17 @@ export async function sendNotification(input: SendNotificationInput) {
     data: {
       notificationId: notification.id,
       type: input.type,
-      ...input.metadata
-    }
+      ...input.metadata,
+    },
   });
-
-  // PUSH async + retry
-  const data: PushSendJobData = { notificationId: notification.id };
-
-  //   if(pushQueue){
-  //     await pushQueue.add("push:send", data, {
-  //         attempts: 5,
-  //         backoff: { type: "exponential", delay: 2000 },
-  //         removeOnComplete: true,
-  //         removeOnFail: false
-  //     });
-  //   }
-
-  // plus tard: push / email
-  // await dispatchPush(notification);
-  // await dispatchEmail(notification);
 
   return notification;
 }
 
+/**
+ * Broadcasts a notification to all ADMIN users in a single batched DB insert
+ * (createMany) + parallel email/push delivery — eliminates 2N+1 queries.
+ */
 export async function broadcastToAdmins(
   type: string,
   title: string,
@@ -82,23 +77,53 @@ export async function broadcastToAdmins(
   metadata: any,
   options?: { skipEmail?: boolean }
 ): Promise<Set<string>> {
-  const admins = await prisma.user.findMany({ where: { role: "ADMIN" } });
+  const admins = await prisma.user.findMany({
+    where: { role: "ADMIN" },
+    select: { id: true, email: true },
+  });
   const emailedAddresses = new Set<string>();
-  const hasEmailTemplate = !options?.skipEmail && Boolean(getEmailTemplate(type, metadata || {}));
+  if (admins.length === 0) return emailedAddresses;
 
-  for (const admin of admins) {
-    await sendNotification({
+  // 1 single DB insert for all admins instead of N sequential creates
+  await prisma.notification.createMany({
+    data: admins.map((admin) => ({
       userId: admin.id,
       type,
       title,
       message,
-      metadata,
-      skipEmail: options?.skipEmail,
-    });
-    if (hasEmailTemplate && admin.email) {
-      emailedAddresses.add(admin.email.trim().toLowerCase());
-    }
-  }
+      ...(metadata !== undefined ? { metadata } : {}),
+    })),
+  });
+
+  const template = !options?.skipEmail ? getEmailTemplate(type, metadata || {}) : null;
+
+  await Promise.allSettled(
+    admins.map(async (admin) => {
+      if (template && admin.email) {
+        try {
+          await sendEmail({
+            to: admin.email,
+            subject: template.subject,
+            html: template.html,
+          });
+          emailedAddresses.add(admin.email.trim().toLowerCase());
+        } catch (err) {
+          console.error(`[broadcastToAdmins] Email failed for admin ${admin.id}:`, err);
+        }
+      }
+
+      try {
+        await sendExpoPush({
+          userId: admin.id,
+          title,
+          body: message,
+          data: { type, ...metadata },
+        });
+      } catch (err) {
+        console.error(`[broadcastToAdmins] Push failed for admin ${admin.id}:`, err);
+      }
+    })
+  );
 
   return emailedAddresses;
 }

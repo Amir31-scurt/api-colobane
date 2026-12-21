@@ -54,6 +54,9 @@ model User {
   // Chat onboarding
   sellerOnboarding SellerOnboarding?
 
+  @@index([role, createdAt])
+  @@index([isBlocked])
+  @@index([resetPasswordToken])
 }
 
 model EmailVerificationToken {
@@ -160,6 +163,9 @@ model RefreshToken {
   expiresAt DateTime
   revoked   Boolean   @default(false)
   revokedAt DateTime?
+
+  @@index([userId, revoked])
+  @@index([expiresAt])
 }
 
 model AuditLog {
@@ -187,6 +193,8 @@ model Category {
   products   Product[]   @relation("ProductCategories")
   promotions Promotion[] @relation("PromotionCategories")
   isGlobal   Boolean     @default(true)
+
+  @@index([isGlobal, name])
 }
 
 model Promotion {
@@ -204,6 +212,8 @@ model Promotion {
   products   Product[]  @relation("PromotionProducts")
   brands     Brand[]    @relation("PromotionBrands")
   categories Category[] @relation("PromotionCategories")
+
+  @@index([isActive, startsAt, endsAt])
 }
 
 model Brand {
@@ -241,6 +251,11 @@ model Brand {
   products   Product[]
   categories Category[] @relation("BrandCategories")
   template   BrandTemplate @default(MODERN)
+
+  @@index([approvalStatus, isActive, createdAt])
+  @@index([ownerId])
+  @@index([whatsappNumber])
+  @@index([isCertified])
 }
 
 enum BrandTemplate {
@@ -264,6 +279,8 @@ model ProductImage {
   product   Product @relation(fields: [productId], references: [id])
   url       String
   position  Int     @default(0)
+
+  @@index([productId, position])
 }
 
 model ProductVariant {
@@ -283,6 +300,8 @@ model ProductVariant {
   thumbnailUrl String? // petite version pour performance
   createdAt    DateTime    @default(now())
   OrderItem    OrderItem[]
+
+  @@index([productId])
 }
 
 model Product {
@@ -307,6 +326,11 @@ model Product {
   promotions Promotion[] @relation("PromotionProducts")
   orderItems OrderItem[]
   favoritedBy Favorite[]
+
+  @@index([brandId, isActive, createdAt])
+  @@index([isActive, createdAt])
+  @@index([isActive, price])
+  @@index([name])
 }
 
 model Order {
@@ -342,6 +366,10 @@ model Order {
   statusHistory       OrderStatusHistory[]
   feeRecord           FeeRecord[]
   deliveryAssignments DeliveryAssignment[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model OrderStatusHistory {
@@ -353,6 +381,8 @@ model OrderStatusHistory {
   note      String?
   changedBy Int? // userId (admin, seller, system)
   createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
 }
 
 model OrderItem {
@@ -365,6 +395,9 @@ model OrderItem {
   variant   ProductVariant? @relation(fields: [variantId], references: [id])
   quantity  Int
   unitPrice Float
+
+  @@index([orderId])
+  @@index([productId])
 }
 
 model Payment {
@@ -379,6 +412,9 @@ model Payment {
   providerMeta Json?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
+
+  @@index([orderId])
+  @@index([status, createdAt])
 }
 
 model Notification {
@@ -392,6 +428,8 @@ model Notification {
   isRead    Boolean   @default(false)
   createdAt DateTime  @default(now())
   readAt    DateTime?
+
+  @@index([userId, isRead, createdAt])
 }
 
 model MarketplaceFee {
@@ -424,6 +462,9 @@ model FeeRecord {
   appliedAmount Float // montant final appliqué à cette commande
 
   createdAt DateTime @default(now())
+
+  @@index([sellerId, createdAt])
+  @@index([orderId])
 }
 
 model Payout {
@@ -437,6 +478,8 @@ model Payout {
   note        String?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
+
+  @@index([sellerId, status, createdAt])
 }
 
 enum PayoutStatus {
@@ -533,6 +576,8 @@ model Favorite {
   createdAt DateTime @default(now())
 
   @@id([userId, productId])
+  @@index([userId, createdAt])
+  @@index([productId])
 }
 
 // ============================================================

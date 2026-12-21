@@ -6,10 +6,19 @@ import { updateDeliveryStatusUsecase } from "../../../core/usecases/delivery/upd
 
 import { listDeliveryZones } from "../../../core/usecases/delivery/listDeliveryZones";
 import { listDeliveryMethods } from "../../../core/usecases/delivery/listDeliveryMethods";
+import { CACHE_PREFIX, getOrSetCache } from "../../../core/services/memoryCache";
+
+const DELIVERY_ZONES_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DELIVERY_METHODS_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export async function listDeliveryZonesController(req: Request, res: Response) {
   try {
-    const zones = await listDeliveryZones();
+    const zones = await getOrSetCache(
+      `${CACHE_PREFIX.DELIVERY}zones`,
+      DELIVERY_ZONES_TTL_MS,
+      () => listDeliveryZones()
+    );
+    res.setHeader("Cache-Control", "public, max-age=600, stale-while-revalidate=1800");
     return res.json(zones);
   } catch (err: any) {
     console.error(err);
@@ -95,7 +104,12 @@ export async function calculateFeeController(req: Request, res: Response) {
 
 export async function listDeliveryMethodsController(req: Request, res: Response) {
   try {
-    const methods = await listDeliveryMethods();
+    const methods = await getOrSetCache(
+      `${CACHE_PREFIX.DELIVERY}methods`,
+      DELIVERY_METHODS_TTL_MS,
+      () => listDeliveryMethods()
+    );
+    res.setHeader("Cache-Control", "public, max-age=900, stale-while-revalidate=1800");
     return res.json(methods);
   } catch (err: any) {
     console.error(err);

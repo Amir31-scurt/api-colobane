@@ -198,22 +198,20 @@ export async function createOrderUsecase(input: CreateOrderInput) {
     });
   }
 
-  // 5. Update Stock
-  await prisma.$transaction(async (tx) => {
-    for (const item of items) {
-      if (item.variantId) {
-        await tx.productVariant.update({
-          where: { id: item.variantId },
-          data: { stock: { decrement: item.quantity } }
-        });
-      } else {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { decrement: item.quantity } }
-        });
-      }
-    }
-  });
+  // 5. Update Stock (batched in a single pipelined transaction — no sequential N+1 loop)
+  await prisma.$transaction(
+    items.map((item) =>
+      item.variantId
+        ? prisma.productVariant.update({
+            where: { id: item.variantId },
+            data: { stock: { decrement: item.quantity } },
+          })
+        : prisma.product.update({
+            where: { id: item.productId },
+            data: { stock: { decrement: item.quantity } },
+          })
+    )
+  );
 
   // 6. Generate Unique Order Number
   const orderNumber = await generateUniqueOrderNumber(prisma);
@@ -270,6 +268,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
       brandId: number;
       brandName: string;
       ownerId: number;
+      ownerEmail: string | null;
       phone: string | null;
       items: Array<{ name: string; quantity: number; price: number }>;
       subtotal: number;
@@ -287,6 +286,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
         brandId: b.id,
         brandName: b.name,
         ownerId: b.ownerId,
+        ownerEmail: b.owner?.email || null,
         phone: b.phone || b.owner?.phone || null,
         items: [],
         subtotal: 0,
@@ -338,6 +338,7 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   if (userId) {
     await sendNotification({
       userId,
+      recipientEmail: finalCustomerEmail,
       type: NotificationType.ORDER_CREATED,
       title: "Commande créée",
       message: `Votre commande #${orderNumber} a été créée avec succès. Montant total: ${finalTotalAmount} FCFA.`,
@@ -345,11 +346,12 @@ export async function createOrderUsecase(input: CreateOrderInput) {
     });
   }
 
-  // Notify each Seller (in-app + email with 1-click magic link — no login required)
-  for (const seller of brandMap.values()) {
-    try {
-      await sendNotification({
+  // Notify each Seller in parallel (in-app + email with 1-click magic link — no redundant user lookups)
+  await Promise.allSettled(
+    Array.from(brandMap.values()).map((seller) =>
+      sendNotification({
         userId: seller.ownerId,
+        recipientEmail: seller.ownerEmail,
         type: NotificationType.NEW_ORDER_FOR_SELLER,
         title: `Nouvelle commande #${orderNumber}`,
         message: `${seller.items.map((i) => `${i.name} (x${i.quantity})`).join(", ")} — ${seller.subtotal.toLocaleString("fr-FR")} FCFA.`,
@@ -365,11 +367,11 @@ export async function createOrderUsecase(input: CreateOrderInput) {
           items: seller.items,
           sellerMagicUrl: seller.magicUrl,
         },
-      });
-    } catch (err) {
-      console.error(`Failed to notify seller (brand ${seller.brandId}) of new order:`, err);
-    }
-  }
+      }).catch((err) => {
+        console.error(`Failed to notify seller (brand ${seller.brandId}) of new order:`, err);
+      })
+    )
+  );
 
   // Notify Admins
   try {

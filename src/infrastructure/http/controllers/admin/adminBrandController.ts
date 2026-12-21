@@ -2,6 +2,7 @@
 import { Request, Response } from "express";
 import { prisma } from "../../../prisma/prismaClient";
 import { sendEmail } from "../../../email/resendProvider";
+import { sendShopApprovedWhatsApp } from "../../../whatsapp/whatsappCloudService";
 
 /**
  * List all brands for admin (with pagination and filtering)
@@ -135,6 +136,18 @@ export async function approveBrandController(req: Request, res: Response) {
                 console.error("[approveBrand] Email failed:", emailErr);
                 // Don't fail the request if email fails
             }
+        }
+
+        // Send Kolu WhatsApp approval message (non-blocking)
+        const sellerWhatsApp = brand.whatsappNumber || brand.phone || brand.owner.phone;
+        if (sellerWhatsApp) {
+            sendShopApprovedWhatsApp({
+                phone: sellerWhatsApp,
+                userName: brand.owner.name,
+                brandName: brand.name,
+            }).catch((waErr) => {
+                console.error("[approveBrand] WhatsApp approval failed:", waErr);
+            });
         }
 
         return res.json({

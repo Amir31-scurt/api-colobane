@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { createDeliveryZoneUsecase } from "../../../../core/usecases/delivery/createDeliveryZoneUsecase";
 import { listDeliveryZonesUsecase } from "../../../../core/usecases/delivery/listDeliveryZonesUsecase";
+import { CACHE_PREFIX, invalidateCachePrefix } from "../../../../core/services/memoryCache";
 
 
 export async function adminCreateDeliveryZoneController(req: Request, res: Response) {
@@ -17,6 +18,7 @@ export async function adminCreateDeliveryZoneController(req: Request, res: Respo
             baseFee: Number(baseFee)
         });
 
+        invalidateCachePrefix(CACHE_PREFIX.DELIVERY);
         return res.status(201).json(zone);
     } catch (err) {
         console.error(err);
