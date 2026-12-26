@@ -45,12 +45,12 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   const products = await prisma.product.findMany({
     where: { id: { in: productIds } },
     include: {
-      brand: { 
-        include: { 
+      brand: {
+        include: {
           promotions: true,
           location: { include: { deliveryZone: true } }, // Fetch Brand Location
           owner: { select: { id: true, name: true, email: true, phone: true } }
-        } 
+        }
       },
       promotions: true,
       categories: { include: { promotions: true } },
@@ -66,53 +66,53 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   let totalDeliveryFee = 0;
   let deliveryZoneId: number | null = null;
   let deliveryZoneName: string | null = null;
-  
+
   if (deliveryMethod.code === 'SELF_COLLECT') {
-     // Fee is always 0 for pickup
-     totalDeliveryFee = 0;
+    // Fee is always 0 for pickup
+    totalDeliveryFee = 0;
   } else {
-     // STANDARD DELIVERY
-     if (!deliveryLocationId) throw new Error("DELIVERY_LOCATION_REQUIRED");
+    // STANDARD DELIVERY
+    if (!deliveryLocationId) throw new Error("DELIVERY_LOCATION_REQUIRED");
 
-     const deliveryLocation = await prisma.referenceLocation.findUnique({
-       where: { id: deliveryLocationId },
-       include: { deliveryZone: true }
-     });
+    const deliveryLocation = await prisma.referenceLocation.findUnique({
+      where: { id: deliveryLocationId },
+      include: { deliveryZone: true }
+    });
 
-     if (!deliveryLocation) throw new Error("INVALID_DELIVERY_LOCATION");
-     
-     // Set primary zone for order reference (e.g. for analytics)
-     deliveryZoneId = deliveryLocation.deliveryZoneId;
-     deliveryZoneName = deliveryLocation.deliveryZone?.name || deliveryLocation.name || null;
+    if (!deliveryLocation) throw new Error("INVALID_DELIVERY_LOCATION");
 
-     // Group products by Brand to calculate distance per vendor
-     // (Simple version: Sum of distances or Max distance? Usually sum of separate deliveries)
-     const brandIds = new Set(products.map(p => p.brandId));
-     
-     for (const brandId of brandIds) {
-        const brandProduct = products.find(p => p.brandId === brandId);
-        const brand = brandProduct?.brand;
+    // Set primary zone for order reference (e.g. for analytics)
+    deliveryZoneId = deliveryLocation.deliveryZoneId;
+    deliveryZoneName = deliveryLocation.deliveryZone?.name || deliveryLocation.name || null;
 
-        if (!brand || !brand.location) {
-           // Fallback if brand has no location set yet: Use a default or throw
-           // For migration safety: use default fee
-           console.warn(`Brand ${brandId} has no location. Using fallback fee.`);
-           totalDeliveryFee += 1500; 
-           continue;
-        }
+    // Group products by Brand to calculate distance per vendor
+    // (Simple version: Sum of distances or Max distance? Usually sum of separate deliveries)
+    const brandIds = new Set(products.map(p => p.brandId));
 
-        const distance = calculateDistance(
-           brand.location.latitude, brand.location.longitude,
-           deliveryLocation.latitude, deliveryLocation.longitude
-        );
+    for (const brandId of brandIds) {
+      const brandProduct = products.find(p => p.brandId === brandId);
+      const brand = brandProduct?.brand;
 
-        // Use Zone base fee from the Brand's zone or Delivery Zone? 
-        // Usually, the cost depends on the trip. Let's use Delivery Zone base fee.
-        const baseFee = deliveryLocation.deliveryZone?.baseFee || 1500; // Fallback
-        const fee = calculateDeliveryFee(distance, baseFee);
-        
-        totalDeliveryFee += fee;
-     }
+      if (!brand || !brand.location) {
+        // Fallback if brand has no location set yet: Use a default or throw
+        // For migration safety: use default fee
+        console.warn(`Brand ${brandId} has no location. Using fallback fee.`);
+        totalDeliveryFee += 1500;
+        continue;
+      }
+
+      const distance = calculateDistance(
+        brand.location.latitude, brand.location.longitude,
+        deliveryLocation.latitude, deliveryLocation.longitude
+      );
+
+      // Use Zone base fee from the Brand's zone or Delivery Zone? 
+      // Usually, the cost depends on the trip. Let's use Delivery Zone base fee.
+      const baseFee = deliveryLocation.deliveryZone?.baseFee || 1500; // Fallback
+      const fee = calculateDeliveryFee(distance, baseFee);
+
+      totalDeliveryFee += fee;
+    }
   }
 
   // 4. Calculate Order Total
@@ -175,15 +175,15 @@ export async function createOrderUsecase(input: CreateOrderInput) {
 
           // Notify Admins about low stock
           try {
-             const { broadcastToAdmins } = await import("../../services/notificationService");
-             await broadcastToAdmins(
-                NotificationType.LOW_STOCK,
-                "Stock Critique",
-                `Le produit "${product.name}" (ID: ${product.id}) est presque épuisé (${product.stock} restants).`,
-                { productId: product.id, productName: product.name, currentStock: product.stock }
-             );
+            const { broadcastToAdmins } = await import("../../services/notificationService");
+            await broadcastToAdmins(
+              NotificationType.LOW_STOCK,
+              "Stock Critique",
+              `Le produit "${product.name}" (ID: ${product.id}) est presque épuisé (${product.stock} restants).`,
+              { productId: product.id, productName: product.name, currentStock: product.stock }
+            );
           } catch (err) {
-              console.error("Failed to notify admins of low stock:", err);
+            console.error("Failed to notify admins of low stock:", err);
           }
         }
         throw new Error(`INSUFFICIENT_STOCK_PRODUCT_${product.id}`);
@@ -203,13 +203,13 @@ export async function createOrderUsecase(input: CreateOrderInput) {
     items.map((item) =>
       item.variantId
         ? prisma.productVariant.update({
-            where: { id: item.variantId },
-            data: { stock: { decrement: item.quantity } },
-          })
+          where: { id: item.variantId },
+          data: { stock: { decrement: item.quantity } },
+        })
         : prisma.product.update({
-            where: { id: item.productId },
-            data: { stock: { decrement: item.quantity } },
-          })
+          where: { id: item.productId },
+          data: { stock: { decrement: item.quantity } },
+        })
     )
   );
 
@@ -253,9 +253,9 @@ export async function createOrderUsecase(input: CreateOrderInput) {
   // 8. Notifications
   const customer = userId
     ? await prisma.user.findUnique({
-        where: { id: userId },
-        select: { name: true, phone: true, email: true },
-      })
+      where: { id: userId },
+      select: { name: true, phone: true, email: true },
+    })
     : null;
   const finalCustomerName = customerName || customer?.name || 'Client';
   const finalCustomerPhone = customerPhone || customer?.phone || null;
@@ -375,15 +375,15 @@ export async function createOrderUsecase(input: CreateOrderInput) {
 
   // Notify Admins
   try {
-     const { broadcastToAdmins } = await import("../../services/notificationService");
-     await broadcastToAdmins(
-        NotificationType.NEW_ORDER_ADMIN,
-        "Nouvelle Commande",
-        `Nouvelle commande #${orderNumber} par ${finalCustomerName}${finalCustomerPhone ? ` (${finalCustomerPhone})` : ''} — ${finalTotalAmount.toLocaleString('fr-FR')} FCFA.`,
-        emailMetadata
-     );
+    const { broadcastToAdmins } = await import("../../services/notificationService");
+    await broadcastToAdmins(
+      NotificationType.NEW_ORDER_ADMIN,
+      "Nouvelle Commande",
+      `Nouvelle commande #${orderNumber} par ${finalCustomerName}${finalCustomerPhone ? ` (${finalCustomerPhone})` : ''} — ${finalTotalAmount.toLocaleString('fr-FR')} FCFA.`,
+      emailMetadata
+    );
   } catch (err) {
-      console.error("Failed to notify admins of new order:", err);
+    console.error("Failed to notify admins of new order:", err);
   }
 
   return order;

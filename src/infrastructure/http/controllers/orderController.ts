@@ -32,7 +32,7 @@ export async function createOrderController(req: AuthRequest, res: Response) {
     return res.status(201).json(order);
   } catch (err: any) {
     console.error(err);
-    
+
     if (err.message.startsWith("INSUFFICIENT_STOCK")) {
       return res.status(400).json({ message: "Stock insuffisant" });
     }
@@ -47,7 +47,7 @@ export async function listUserOrdersController(req: AuthRequest, res: Response) 
     return res.json(orders);
   } catch (err: any) {
     console.error('Error fetching user orders:', err);
-    return res.status(500).json({ 
+    return res.status(500).json({
       status: 'error',
       message: 'Une erreur inattendue s\'est produite !',
       error: process.env.NODE_ENV === 'development' ? err.message : undefined
@@ -61,7 +61,7 @@ export async function listSellerOrdersController(req: AuthRequest, res: Response
     return res.json(orders);
   } catch (err: any) {
     console.error('Error fetching seller orders:', err);
-    return res.status(500).json({ 
+    return res.status(500).json({
       status: 'error',
       message: 'Une erreur inattendue s\'est produite !',
       error: process.env.NODE_ENV === 'development' ? err.message : undefined

@@ -271,7 +271,7 @@ export async function googleLoginController(req: Request, res: Response) {
   try {
     console.log("🔵 [googleLoginController] Request received");
     const { token, phone } = req.body;
-    
+
     if (!token) {
       console.warn("🟠 [googleLoginController] Missing token in body");
       return res.status(400).json({ message: "Token requis" });
@@ -300,9 +300,9 @@ export async function googleLoginController(req: Request, res: Response) {
       return res.status(401).json({ message: "Token Google invalide" });
     }
     if (err.message === "PHONE_REQUIRED_FOR_NEW_USER" || err.message === "PHONE_REQUIRED") {
-      return res.status(422).json({ 
+      return res.status(422).json({
         message: "Numéro de téléphone requis pour l'inscription",
-        code: "PHONE_REQUIRED" 
+        code: "PHONE_REQUIRED"
       });
     }
     if (err.message === "PHONE_ALREADY_USED") {
@@ -339,9 +339,9 @@ export async function appleLoginController(req: Request, res: Response) {
       return res.status(401).json({ message: "Token Apple invalide" });
     }
     if (err.message === "PHONE_REQUIRED_FOR_NEW_USER" || err.message === "PHONE_REQUIRED") {
-      return res.status(422).json({ 
+      return res.status(422).json({
         message: "Numéro de téléphone requis pour l'inscription",
-        code: "PHONE_REQUIRED" 
+        code: "PHONE_REQUIRED"
       });
     }
     if (err.message === "PHONE_ALREADY_USED") {
